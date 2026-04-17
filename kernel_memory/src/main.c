@@ -1,16 +1,19 @@
 #include "headers/main.h"
+#include "headers/conexiones.h"
+
+void inicializarRecursosKMemory(char* ruta_config);
 
 int main(int argc, char* argv[]) {
 
-    if(argc<1){ 
-        printf("Error al iniciar Kernel Memory, falta de argumentos");
+    if(argc<2){ 
+        printf("Error al iniciar Kernel Memory, falta de argumentos\n");
         return EXIT_FAILURE;
     }
 
     char* ruta_config = argv[1];
     inicializarRecursosKMemory(ruta_config);
     int server_fd = crearServer();
-    int cliente_fd = conectarCliente();
+    int cliente_fd = conectarCliente(server_fd);
 
     return 0;
 }

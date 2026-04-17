@@ -12,5 +12,6 @@ extern t_log* logger;
 extern t_config* config;
 
 int crearServer();
+int conectarCliente(int server_fd);
 
 #endif
