@@ -6,10 +6,12 @@
 #include "string.h"
 #include "commons/log.h"
 #include "commons/config.h"
+#include <headers/conexiones.h>
 
 t_log* logger;
 t_config* config;
 long puerto_escucha;
 
+void inicializarRecursosKMemory(char* ruta_config);
 
 #endif
