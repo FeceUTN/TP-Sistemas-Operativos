@@ -16,5 +16,6 @@
 
 int iniciar_servidor(long puerto);
 int crear_conexion(char* ip, long puerto);
+int esperar_cliente(int socket_servidor);
 
 #endif

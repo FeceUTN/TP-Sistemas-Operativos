@@ -15,6 +15,7 @@ int main(int argc, char* argv[]) {
     int server_fd = crearServer();
     int cliente_fd = conectarCliente(server_fd);
 
+    printf("Cliente de socket: %d", cliente_fd);
     return 0;
 }
 
