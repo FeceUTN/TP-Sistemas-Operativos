@@ -1,6 +1,6 @@
 #include<headers/conexion.h>
 
-crear_server(){
+int crear_server(){
     long puerto = config_get_long_value(config, "PUERTO_KERNSCHEDULE");
 
     int server_fd = iniciar_servidor(puerto);

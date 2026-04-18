@@ -1,17 +1,4 @@
-#include<stdlib.h>
-#include<commons/config.h>
-#include<commons/log.h>
-#include<headers/conexion.h>
-
-int server_fd=-1;
-int socket_cliente;
-int socket_conexion;
-t_config* config;
-t_log* logger;
-long puerto_escucha;
-long puerto_kmem;
-long ip_kmem;
-char* algoritmo_planificacion;
+#include<headers/main.h>
 
 int main(int argc, char* argv[]) {
     if(argc<2){ 
@@ -22,9 +9,9 @@ int main(int argc, char* argv[]) {
     char* ruta_config = argv[1];
     char* ruta_proceso=argv[2];
 
-    inicializar_config(ruta_config);
+    inicializar_recursos(ruta_config);
 
-    server_fd = crearServer();
+    server_fd = crear_server();
 
     int puerto = config_get_int_value(config,"PUERTO_KERNMEM");
 
@@ -32,12 +19,12 @@ int main(int argc, char* argv[]) {
 
     // Parte de cliente con kmemory
 
-    socket_conexion = inicializar_conexion_kmem(ip_kmem,puerto_kmem);
+    socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto_kmem);
     
     return 0;
 }
 
-void inicializar_config(char* ruta_config){
+void inicializar_recursos(char* ruta_config){
     config= config_create(ruta_config);
     char* config_log_level_str = config_get_string_value(config, "LOG_LEVEL");
     if(config_log_level_str != NULL){
@@ -49,5 +36,5 @@ void inicializar_config(char* ruta_config){
     algoritmo_planificacion= config_get_string_value(config,"PLANIFICATION_ALGORITHM");
     puerto_escucha=config_get_long_value(config,"PUERTO_ESCUCHA");
     puerto_kmem=config_get_long_value(config,"PUERTO_KMEMORY");
-    ip_kmem=config_get_long_value(config,"IP_KMEMORY");
+    ip_kmem=config_get_string_value(config,"IP_KMEMORY");
 }// FALTAN MAS
