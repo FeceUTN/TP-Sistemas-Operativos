@@ -6,7 +6,7 @@
 #include<commons/log.h>
 #include<headers/conexion.h>
 
-int server_fd=-1;
+int server_fd;
 int socket_cliente;
 int socket_conexion;
 t_config* config;
@@ -15,6 +15,11 @@ long puerto_escucha;
 long puerto_kmem;
 char* ip_kmem;
 char* algoritmo_planificacion;
+char* algoritmo_planificacion;
+char** algoritmos_colas; 
+int quantum_rr;
+char* desalojo_colas;
+int tiempo_suspension;
 
 t_log* logger;
 t_config* config;
