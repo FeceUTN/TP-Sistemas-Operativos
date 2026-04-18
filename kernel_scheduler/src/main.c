@@ -1,4 +1,4 @@
-#include "headers/main.h"
+#include"headers/main.h"
 
 int main(int argc, char* argv[]) {
     if(argc<2){ 
@@ -37,4 +37,12 @@ void inicializar_recursos(char* ruta_config){
     puerto_escucha=config_get_long_value(config,"PUERTO_ESCUCHA");
     puerto_kmem=config_get_long_value(config,"PUERTO_KMEMORY");
     ip_kmem=config_get_string_value(config,"IP_KMEMORY");
-}// FALTAN MAS
+    algoritmo_planificacion = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
+    algoritmos_colas = config_get_array_value(config, "QUEUES_ALGORITHMS"); 
+    quantum_rr = config_get_int_value(config, "RR_QUANTUM");
+    desalojo_colas = config_get_string_value(config, "QUEUE_PREEMPTION");
+    tiempo_suspension = config_get_int_value(config, "SUSPENSION_TIMEOUT");
+    
+    log_info(logger, "Recursos del Scheduler inicializados. Algoritmo principal: %s", algoritmo_planificacion);
+
+}
