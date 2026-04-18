@@ -1,5 +1,4 @@
 #include "headers/main.h"
-#include "headers/conexiones.h"
 
 void inicializarRecursosKMemory(char* ruta_config);
 
