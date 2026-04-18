@@ -1,7 +1,7 @@
 #include "headers/conexion.h"
 
 extern t_config* config;
-t_log* logger;
+extern t_log* logger;
 
 int conectar_kernel_memory(){
     char* ip = config_get_string_value(config, "IP_KERNEL_MEMORY");

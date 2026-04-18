@@ -1,7 +1,7 @@
 #include<headers/conexion.h>
 
 int crear_server(){
-    long puerto = config_get_long_value(config, "PUERTO_KERNSCHEDULE");
+    long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
 
     int server_fd = iniciar_servidor(puerto);
     if(server_fd < 0){

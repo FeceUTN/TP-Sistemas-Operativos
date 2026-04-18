@@ -2,7 +2,7 @@
 
 int main(int argc, char* argv[]) {
 
-    if(argc < 3){ 
+    if(argc < 2){ 
         printf("Error al iniciar Memory Stick, faltan argumentos\n");
         return EXIT_FAILURE;
     }

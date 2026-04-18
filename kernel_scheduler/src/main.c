@@ -13,13 +13,13 @@ int main(int argc, char* argv[]) {
 
     server_fd = crear_server();
 
-    int puerto = config_get_int_value(config,"PUERTO_KERNMEM");
+    int puerto = config_get_int_value(config,"PUERTO_KMEMORY");
 
-    socket_cliente = conectar_cliente(puerto);
+    socket_cliente = conectar_cliente(server_fd);
 
     // Parte de cliente con kmemory
 
-    socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto_kmem);
+    socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
     
     return 0;
 }
