@@ -1,9 +1,11 @@
 #include "headers/main.h"
 
+void inicializarRecursosKMemory(char* ruta_config);
+
 int main(int argc, char* argv[]) {
 
-    if(argc<1){ 
-        printf("Error al iniciar Kernel Memory, falta de argumentos");
+    if(argc<2){ 
+        printf("Error al iniciar Kernel Memory, falta de argumentos\n");
         return EXIT_FAILURE;
     }
 

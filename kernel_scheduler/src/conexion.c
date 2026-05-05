@@ -1,6 +1,6 @@
-#include<headers/conexion.h>>
+#include<headers/conexion.h>
 
-crear_server(){
+int crear_server(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
 
     int server_fd = iniciar_servidor(puerto);
@@ -20,4 +20,14 @@ int conectar_cliente(int server_fd){
         return -1;
     }
     return cliente_fd;
+}
+
+int iniciar_conexion_kmem(char* ip, long puerto){
+    int socket = crear_conexion(ip,puerto);
+    if(socket<0){
+        log_error(logger,"Fallo en conexion con Kernel Memory");
+        return -1;
+    }
+    log_info(logger,"## Conectado a Kernel Memory, IP: %s ; PUERTO: %ld", ip, puerto);
+    return socket;
 }

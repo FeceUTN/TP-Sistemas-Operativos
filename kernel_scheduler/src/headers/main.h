@@ -1,0 +1,29 @@
+#ifndef MAIN_H_
+#define MAIN_H_
+
+#include<stdlib.h>
+#include<commons/config.h>
+#include<commons/log.h>
+#include<headers/conexion.h>
+
+int server_fd;
+int socket_cliente;
+int socket_conexion;
+t_config* config;
+t_log* logger;
+long puerto_escucha;
+long puerto_kmem;
+char* ip_kmem;
+char* algoritmo_planificacion;
+char* algoritmo_planificacion;
+char** algoritmos_colas; 
+int quantum_rr;
+char* desalojo_colas;
+int tiempo_suspension;
+
+t_log* logger;
+t_config* config;
+
+void inicializar_recursos(char* ruta_config);
+
+#endif
