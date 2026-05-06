@@ -1,7 +1,36 @@
 #include "headers/operaciones.h"
 
-int cargarInstrucciones(t_proceso* proc){
+int cargarInstrucciones(t_proceso* proc) {
+    FILE* archivo = fopen(proc->ruta, "r");
+    if (archivo == NULL) return -1;
 
+    char* linea = NULL;
+    size_t capacidad = 0;
+    ssize_t leidos;
+
+    proc->instrucciones = NULL;
+    proc->cant_instrucciones = 0;
+
+    while ((leidos = getline(&linea, &capacidad, archivo)) != -1) {
+        if (leidos > 0 && linea[leidos - 1] == '\n') {
+            linea[leidos - 1] = '\0';
+        }
+
+        char** temporal = realloc(proc->instrucciones, sizeof(char*) * (proc->cant_instrucciones + 1));
+        if (temporal == NULL) {
+            fclose(archivo);
+            free(linea);
+            return -1;
+        }
+        
+        proc->instrucciones = temporal;
+        proc->instrucciones[proc->cant_instrucciones] = strdup(linea);
+        proc->cant_instrucciones++;
+    }
+
+    free(linea);
+    fclose(archivo);
+    return 0;
 }
 
 char* obtenerInstruccion(t_proceso* proc){

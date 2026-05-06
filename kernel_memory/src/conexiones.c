@@ -20,3 +20,66 @@ int conectarCliente(int server_fd){
     log_info(logger, "Se conecta un cliente");
     return cliente_fd;
 }
+
+void manejoServer(int server_fd){
+    log_info(logger, "Servidor escuchando...");
+
+    while(1){
+        int cliente_fd = conectarCliente(server_fd);
+        
+        if (cliente_fd == -1) {
+            continue;
+        }
+
+        int* fd_ptr = malloc(sizeof(int));
+        if (fd_ptr == NULL) {
+            close(cliente_fd);
+            continue;
+        }
+        *fd_ptr = cliente_fd;
+
+        pthread_t hilo;
+        if(pthread_create(&hilo, NULL, atender_cliente_nuevo, (void*) fd_ptr) != 0){
+            LOG_ERROR(logger, "Error al crear hilo");
+            free(fd_ptr);
+            close(cliente_fd);
+            continue;
+        }
+        pthread_detach(hilo);
+    }
+}
+
+void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos 
+    int cliente_fd = *(int*) arg;
+    free(arg); 
+
+    t_paquete* paquete = recibir_paquete(cliente_fd);
+    
+    if(paquete == NULL){
+        close(cliente_fd);
+        return NULL;
+    }
+
+    switch (paquete->codigo_operacion)
+    {
+    case CPU:
+        break;
+
+    case MSTICK:
+        break;
+    
+    case KSCHEDULER:
+        break;
+
+    case SWAP:
+        break;
+    
+    default:
+        LOG_ERROR(logger, "Operacion desconocida o cliente no autorizado");
+        eliminar_paquete(paquete);
+        close(cliente_fd);
+        break;
+    }
+    
+    return NULL;
+}

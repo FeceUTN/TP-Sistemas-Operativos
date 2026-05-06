@@ -1,0 +1,68 @@
+#include "headers/serializacion.h"
+
+t_paquete* recibir_paquete(int cliente_fd) {
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->buffer = malloc(sizeof(t_buffer));
+    paquete->buffer->stream = NULL;
+
+    ssize_t bytes;
+
+    bytes = recv(cliente_fd, &(paquete->codigo_operacion), sizeof(uint8_t), 0);
+    if (bytes != sizeof(uint8_t)) {
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    bytes = recv(cliente_fd, &(paquete->buffer->size), sizeof(uint32_t), 0);
+    if (bytes != sizeof(uint32_t)) {
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    if (paquete->buffer->size > 0) {
+        paquete->buffer->stream = malloc(paquete->buffer->size);
+        bytes = recv(cliente_fd, paquete->buffer->stream, paquete->buffer->size, 0);
+        
+        if (bytes != paquete->buffer->size) {
+            free(paquete->buffer->stream);
+            free(paquete->buffer);
+            free(paquete);
+            return NULL;
+        }
+    }
+
+    return paquete;
+}
+
+void empaquetar(t_buffer* buffer,int cliente_fd, int cod_op){ // se empaqueta y se envia
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    
+    paquete->codigo_operacion = (uint8_t)cod_op;
+    paquete->buffer= buffer;
+
+    void* a_enviar = malloc(buffer->size + sizeof(uint8_t) + sizeof(uint32_t));
+    int offset = 0;
+
+    memcpy((char*)a_enviar+offset,&(paquete->codigo_operacion),sizeof(uint8_t));
+    offset += sizeof(uint8_t);
+    memcpy((char*)a_enviar+offset,&(paquete->buffer->size),sizeof(uint32_t));
+    offset+=sizeof(uint32_t);
+    memcpy((char*)a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
+
+    send(cliente_fd,a_enviar,buffer->size + sizeof(uint8_t) + sizeof(uint32_t), MSG_NOSIGNAL); // se envia, revisar el flag si esta bien
+    free(a_enviar);
+    eliminar_paquete(paquete);
+}
+
+void eliminar_paquete(t_paquete* paquete){
+    if(!paquete){
+        return;
+    }
+    if(paquete->buffer){
+        free(paquete->buffer->stream);
+        free(paquete->buffer); 
+    }
+    free(paquete);
+}

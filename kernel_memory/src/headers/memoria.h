@@ -22,7 +22,7 @@ typedef struct{
 } t_contexto;
 
 typedef struct{
-    int PID;
+    uint32_t PID;
     char* ruta;
     char** instrucciones;
     int cant_instrucciones;

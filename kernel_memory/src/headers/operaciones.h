@@ -11,4 +11,9 @@
 extern t_log* logger;
 extern t_config* config;
 
+int cargarInstrucciones(t_proceso* proc);
+char* obtenerInstruccion(t_proceso* proc);
+int lectura(uint32_t direccion_logica, size_t size, void* buffer_destino);
+int escritura(uint32_t direccion_logica, size_t size, void* buffer_origen)
+
 #endif
