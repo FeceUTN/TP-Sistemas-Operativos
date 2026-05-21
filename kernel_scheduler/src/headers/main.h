@@ -5,6 +5,7 @@
 #include<commons/config.h>
 #include<commons/log.h>
 #include<headers/conexion.h>
+#include<commons/collections/queue.h>
 
 int server_fd;
 int socket_cliente;
@@ -23,6 +24,9 @@ int tiempo_suspension;
 
 t_log* logger;
 t_config* config;
+
+t_queue* cola_new;
+t_queue* cola_ready;
 
 void inicializar_recursos(char* ruta_config);
 

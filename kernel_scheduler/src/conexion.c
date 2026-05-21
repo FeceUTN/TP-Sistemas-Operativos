@@ -1,5 +1,4 @@
-#include<headers/conexion.h>
-
+#include"headers/conexion.h"
 int crear_server(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
 
@@ -30,4 +29,71 @@ int iniciar_conexion_kmem(char* ip, long puerto){
     }
     log_info(logger,"## Conectado a Kernel Memory, IP: %s ; PUERTO: %ld", ip, puerto);
     return socket;
+}
+
+void* atender_cliente(void* arg){
+    int socket_cliente = *(int*) arg;
+    free(arg);
+
+    int opcode;
+    int bytes=recv(socket_cliente,&opcode,sizeof(int),MSG_WAITALL);
+    if(bytes<0){
+        //mens error
+        close(socket_cliente);
+        return NULL;
+    }
+
+    switch(opcode){
+        case HSK_CPU:
+            manejar_conexion_cpu(socket_cliente);
+            break;
+
+        case HSK_IO:
+            manejar_conexion_io(socket_cliente);
+            break;
+
+        default:
+            //error
+            close(socket_cliente);
+            break;
+    }
+    return NULL;
+}
+
+void manejar_conexion_cpu(int socket_cliente){
+    int cpu_id;
+    int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL); //rev
+    //log
+
+    int activo=1;
+    while(activo){
+
+        int codigo_op;
+        if(bytes<=0){
+            //log warning o error
+            break; 
+        }
+
+        switch(codigo_op){ //desempaquetar
+            case SYS_INIT_PROC:
+                gestionar_creacion_proceso();
+
+        }
+
+    }
+    close(socket_cliente);
+}
+
+void manejar_conexion_io(int socket_cliente){
+    int tamaño_nombre;
+    int bytes = recv(socket_cliente,&tamaño_nombre,sizeof(int),MSG_WAITALL);
+
+    char* nombre_io = malloc(tamaño_nombre);
+    recv(socket_cliente, nombre_io,tamaño_nombre,MSG_WAITALL);
+
+    //log info
+
+    //otras cosas
+
+    free(nombre_io);
 }

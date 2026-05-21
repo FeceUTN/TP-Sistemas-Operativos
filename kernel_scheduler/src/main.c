@@ -20,6 +20,8 @@ int main(int argc, char* argv[]) {
     // Parte de cliente con kmemory
 
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
+
+    // logica de atender cliente en varios hilos
     
     return 0;
 }
