@@ -21,8 +21,11 @@ int main(int argc, char* argv[]) {
 
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
-    // logica de atender cliente en varios hilos
+    //iniciar plani largo con un hilo
+
+    // logica de atender cliente en varios hilos: En un bucle
     
+
     return 0;
 }
 

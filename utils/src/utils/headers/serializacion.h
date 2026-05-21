@@ -25,6 +25,15 @@ typedef struct{
     t_buffer* buffer;
 }t_paquete;
 
+typedef struct{
+    char* path; //path del proceso
+    int prioridad;
+}t_paquete_proceso;
+
 t_paquete* recibir_paquete(int cliente_fd);
+void empaquetar(t_buffer* buffer,int cliente_fd, int cod_op);
+void eliminar_paquete(t_paquete* paquete);
+t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete);
+
 
 #endif

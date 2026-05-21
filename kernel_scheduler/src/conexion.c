@@ -65,20 +65,32 @@ void manejar_conexion_cpu(int socket_cliente){
     int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL); //rev
     //log
 
+    if(bytes<0){
+        //log error
+        return;
+    }
+
     int activo=1;
     while(activo){
-
         int codigo_op;
-        if(bytes<=0){
-            //log warning o error
-            break; 
+        t_paquete* paquete = recibir_paquete(socket_cliente);
+
+        if(paquete==NULL){
+            //log error
+            break;
         }
 
         switch(codigo_op){ //desempaquetar
-            case SYS_INIT_PROC:
-                gestionar_creacion_proceso();
+            case SYS_INIT_PROC:{
+                t_paquete_proceso* paquete_proc = desempaquetar_proceso(paquete);
+                gestionar_creacion_proceso(paquete_proc->path, paquete_proc->prioridad);
+                free(paquete_proc);
+                break;
+            }
 
         }
+
+        eliminar_paquete(paquete);
 
     }
     close(socket_cliente);

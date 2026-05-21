@@ -5,6 +5,7 @@
 #include<commons/config.h>
 #include<utils/headers/conexiones.h>
 #include"headers/planificacion.h"
+#include<utils/headers/serializacion.h>
 
 extern t_config* config;
 extern t_log* logger;

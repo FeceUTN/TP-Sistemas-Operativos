@@ -66,3 +66,22 @@ void eliminar_paquete(t_paquete* paquete){
     }
     free(paquete);
 }
+
+t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete){
+
+    t_paquete_proceso* paquete_proc = malloc(sizeof(t_paquete_proceso));
+
+    int offset = 0;
+    int length_path;
+    memcpy(&length_path, paquete->buffer->stream + offset,length_path);
+    char* path = malloc(length_path);
+    int prioridad;
+    memcpy(&prioridad, paquete->buffer->stream + offset,sizeof(int));
+
+    paquete_proc->path = path; // Hay una funcion que te lo copiaba exactamente TODO: BUscar
+    paquete_proc->prioridad=prioridad;
+
+    free(path);
+    return paquete_proc;
+}
+
