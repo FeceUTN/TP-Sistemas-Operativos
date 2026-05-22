@@ -29,4 +29,6 @@ void inicializarRecursosKMemory(char* ruta_config){
         logger = log_create("KMemory.log", "KMemory", true, LOG_LEVEL_INFO);
     }
     puerto_escucha=config_get_long_value(config,"PUERTO_ESCUCHA");
+
+    tabla_procesos = dictionary_create();
 }

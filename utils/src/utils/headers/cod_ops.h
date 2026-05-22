@@ -33,7 +33,11 @@ typedef enum{
 }t_codigoop_kmem;
 
 typedef enum{
-    OPCPU_SEND_PROC
+    OPCPU_SEND_PROC,
+    OPCPU_READ,
+    OPCPU_WRITE,
+    OPCPU_INSTRUCCION,
+    OPCPU_INSTRUCCIONES
 }t_codigoop_cpu;
 
 typedef enum{

@@ -11,6 +11,7 @@
 t_log* logger;
 t_config* config;
 long puerto_escucha;
+t_dictionary* tabla_procesos;
 
 void inicializarRecursosKMemory(char* ruta_config);
 

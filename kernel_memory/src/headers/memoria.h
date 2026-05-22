@@ -5,10 +5,12 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "headers/main.h"
 #include "commons/collections/list.h"
 
 int espacioActual;
 int espacioLibre();
+extern tabla_procesos;
 
 typedef struct {
     uint32_t id;

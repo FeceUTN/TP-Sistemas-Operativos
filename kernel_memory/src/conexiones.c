@@ -88,16 +88,8 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
 }
 
 int manejoKScheduler(int cliente_fd){
-
-}
-
-int manejoMStick(int cliente_fd){ // CHECK 3
-    
-}
-
-int manejoCPU(int cliente_fd) {
-    t_paquete* paquete;
     int codop;
+    int respuesta;
 
     int valor_inicial = espacioLibre();
     t_buffer* buffer_inicial = crear_buffer(sizeof(int));
@@ -105,13 +97,66 @@ int manejoCPU(int cliente_fd) {
     empaquetar(buffer_inicial, cliente_fd, OPKM_MEM_LIBRE);
 
     while (1) {
-        
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+        if(paquete == NULL){
+            close(cliente_fd);
+            return NULL;
+        }
 
-        t_buffer* buffer_bucle = crear_buffer(sizeof(int));
-        agregar_a_buffer(buffer_bucle, &nuevo_valor, sizeof(int));
-        empaquetar(buffer_bucle, cliente_fd, nuevo_codigo_operacion);
+        switch (paquete->codigo_operacion){
+            case OPKM_MEM_LIBRE:
+                respuesta = espacioLibre();
+                break;
+            default:
+                log_error(logger, "Operacion desconocida");
+                respuesta = -1;
+                break;
+        }
+        t_buffer* mensaje = crear_buffer(sizeof(int));
+        agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+        empaquetar(mensaje, cliente_fd, paquete->codigo_operacion);
     }
+    return 0;
+}
+
+int manejoMStick(int cliente_fd){ // CHECK 3
     
+}
+
+int manejoCPU(int cliente_fd) {
+    int codop;
+    int respuesta;
+    u_int32_t pid;
+
+    while (1) {
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+        if(paquete == NULL){
+            close(cliente_fd);
+            return NULL;
+        }
+        
+        switch (paquete->codigo_operacion){
+            case OPCPU_READ:
+                respuesta = lectura(0, 0, NULL);
+                break;
+            case OPCPU_WRITE:
+                respuesta = escritura(0, 0, NULL);
+                break;
+            case OPCPU_INSTRUCCIONES:
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                t_proceso* proc = obtenerProceso(pid);
+                enviar_instrucciones_proceso(cliente_fd, proc, paquete->codigo_operacion);
+                continue;
+            default:
+                log_error(logger, "Operacion desconocida");
+                respuesta = -1;
+                break;
+        }
+
+        t_buffer* mensaje = crear_buffer(sizeof(int));
+        agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+        empaquetar(mensaje, cliente_fd, paquete->codigo_operacion);
+    }
     return 0;
 }
 
