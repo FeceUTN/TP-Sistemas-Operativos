@@ -10,6 +10,7 @@ extern cola_ready;
 extern socket_conexion;  // a kmem.
 extern lista_cpus;
 extern config;
+extern quantum_rr;
 
 void planificador_largo();
 void gestionar_creacion_proceso(char* path_proceso,int prioridad);
@@ -51,6 +52,11 @@ typedef struct{
     bool ocupada;
     t_pcb* pcb_actual;
 }t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar
+
+typedef struct{
+    t_cpu* cpu;
+    int pid;
+}t_args_timer;
 
 
 

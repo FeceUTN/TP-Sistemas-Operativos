@@ -127,6 +127,11 @@ void rr(){
         mandar_proc_a_cpu(pcb,cpu);
 
         // quantum ?
+        t_args_timer* args = malloc(sizeof(t_args_timer));
+        args->cpu = cpu;
+        args->pid= pcb->PID;
+
+        //mandar un hilo con correr quantum y se libera args en esa funcion
 
     }
 }
@@ -165,4 +170,14 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     empaquetar(buffer,cpu->socket,OPCPU_SEND_PROC);
 
     free(buffer);
+}
+
+void correr_quantum(void* arg){
+    t_args_timer* args = (t_args_timer*)arg;
+    usleep(quantum_rr * 1000);
+    if(args->cpu->pcb_actual !=NULL && args->cpu->pcb_actual->PID == args->pid){ //sigue el mismo proceso
+        //interrupcion
+    } 
+    free(args);
+    return NULL;
 }

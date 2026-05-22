@@ -21,6 +21,7 @@ char** algoritmos_colas;
 int quantum_rr;
 char* desalojo_colas;
 int tiempo_suspension;
+int quantum_rr;
 
 t_log* logger;
 t_config* config;
