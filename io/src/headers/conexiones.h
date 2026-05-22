@@ -12,6 +12,6 @@
 extern t_log* logger;
 extern t_config* config;
 
-int conectar_scheduler();
+int conectar_scheduler(const char* tipo_str_io);
 
 #endif
