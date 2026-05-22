@@ -5,37 +5,22 @@ typedef enum{
     CPU,
     KSCHEDULER,
     MSTICK,
-    SWAP
+    SWAP,
+    IO_STDIN_MOD,
+    IO_STDOUT_MOD,
+    IO_SLEEP_MOD
 } modulo;
 
-//motivos de desalojo al scheduler
-typedef enum {
-    MOTIVO_SYSCALL = 80,
-    MOTIVO_FIN_QUANTUM,
-    MOTIVO_EXIT,
-} motivo_desalojo;
-
-//codigos de operacion entre ks y cpu
-typedef enum {
-    OP_DISPATCH_PROCESO = 40,    //pid a ejecutar
-    OP_SYSCALL,                  //syscall realizada por el proceso
-    OP_EXIT_PROCESO,             //proceso finalizado por exit
-    OP_DESALOJO,                 //proceso desalojado (interrupción)
-} op_dispatch;
-
-//tipos de syscall
-typedef enum {
-    SYSCALL_MUTEX_CREATE = 100,
-    SYSCALL_MUTEX_LOCK,
-    SYSCALL_MUTEX_UNLOCK,
-    SYSCALL_MEM_ALLOC,
-    SYSCALL_MEM_FREE,
-    SYSCALL_SLEEP,
-    SYSCALL_STDOUT,
-    SYSCALL_STDIN,
-    SYSCALL_INIT_PROC,
-} tipo_syscall;
-
+/*Operaciones entre Kernel Scheduler e IO:
+El Kernel envía una de estas operaciones al módulo IO que corresponda
+IO responde con OP_IO_FIN (o OP_IO_FIN_STDIN para STDIN)*/
+typedef enum { //REVISAR: Hay que cambiar los valores según lo que pongamos
+    OP_IO_SLEEP= 10, //Kernel ->IO SLEEP:[pid:u32][tiempo_ms:u32]
+    OP_IO_STDIN= 11, //Kernel ->IO STDIN:[pid:u32][size:u32]
+    OP_IO_STDOUT= 12, //Kernel -> IO STDOUT:[pid:u32][size:u32][data:size]
+    OP_IO_FIN= 13, //IO -> Kernel (SLEEP/STDOUT):[pid:u32]
+    OP_IO_FIN_STDIN= 14, //IO -> Kernel (STDIN):[pid:u32][size:u32][data:size]
+} op_io_t;
 
 //codigos de operacion entre km y cpu
 typedef enum {
@@ -51,16 +36,57 @@ typedef enum {
     OP_MEMORY_WRITE_OK,          // KM confirma escritura (mock)
 } op_kernel_memory;
 
+//codigos de operacion entre ks y cpu
+typedef enum {
+    OP_DISPATCH_PROCESO = 40,    //pid a ejecutar
+    OP_SYSCALL,                  //syscall realizada por el proceso
+    OP_EXIT_PROCESO,             //proceso finalizado por exit
+    OP_DESALOJO,                 //proceso desalojado (interrupción)
+} op_dispatch;
+
 //codigos de operacion de interrupciones (scheduler -> cpu)
 typedef enum {
     OP_INTERRUPT_FIN_QUANTUM = 60,
 } op_interrupt;
 
-//handshake: identificacion de cliente al conectar con el scheduler
+//motivos de desalojo al scheduler
+typedef enum {
+    MOTIVO_SYSCALL = 80,
+    MOTIVO_FIN_QUANTUM,
+    MOTIVO_EXIT,
+} motivo_desalojo;
+
+//tipos de syscall
+typedef enum {
+    SYSCALL_MUTEX_CREATE = 100,
+    SYSCALL_MUTEX_LOCK,
+    SYSCALL_MUTEX_UNLOCK,
+    SYSCALL_MEM_ALLOC,
+    SYSCALL_MEM_FREE,
+    SYSCALL_SLEEP,
+    SYSCALL_STDOUT,
+    SYSCALL_STDIN,
+    SYSCALL_INIT_PROC,
+} tipo_syscall;
+
 typedef enum {
     HSK_CPU = 0,
     HSK_IO
-} handshake_cliente;
+} t_codops_cliente;
 
+typedef enum{
+    OPKM_INIT_PROC,
+    OPKM_MEM_LIBRE
+}t_codigoop_kmem;
+
+typedef enum{
+    OPCPU_SEND_PROC,
+    OPCPU_INTERRUPT_PROC
+}t_codigoop_cpu;
+
+typedef enum{
+    ACEPTADO,
+    DENEGADO
+}t_cod_respuesta;
 
 #endif

@@ -19,7 +19,7 @@ char* fetch(cpu_state_t* cpu, t_log* logger) {
     log_fetch(logger, pid, pc);
 
     
-    t_buffer* buf = crear_buffer();
+    t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, pid);
     buffer_agregar_uint32(buf, pc);
     empaquetar(buf, cpu->fd_kernel_memory, OP_FETCH_INSTRUCCION);

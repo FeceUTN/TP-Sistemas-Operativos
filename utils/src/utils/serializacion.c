@@ -85,9 +85,27 @@ t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete){
     return paquete_proc;
 }
 
-// ===================== Funciones de buffer =====================
 
-t_buffer* crear_buffer(void) {
+t_buffer* crear_buffer(uint32_t size) {
+    t_buffer* b=malloc(sizeof(t_buffer));
+    b->size=size;
+    b->offset=0;
+    b->stream=(size>0) ? malloc(size):NULL;
+    return b;
+}
+
+void agregar_a_buffer(t_buffer* buffer, void* dato, uint32_t size) {
+    memcpy((char*)buffer->stream + buffer->offset, dato, size);
+    buffer->offset+=size;
+}
+
+void leer_de_buffer(t_buffer* buffer, void* destino, uint32_t size) {
+    memcpy(destino, (char*)buffer->stream + buffer->offset, size);
+    buffer->offset+=size;
+}
+
+
+t_buffer* crear_buffer_dinamico(void) {
     t_buffer* buffer = malloc(sizeof(t_buffer));
     buffer->size = 0;
     buffer->offset = 0;
@@ -136,4 +154,3 @@ char* buffer_leer_string(t_buffer* buffer) {
     buffer->offset += len;
     return string;
 }
-

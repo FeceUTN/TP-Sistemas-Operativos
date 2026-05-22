@@ -76,7 +76,7 @@ void cpu_loop_principal(cpu_state_t* cpu, t_log* logger) {
 
 
 int cpu_pedir_contexto(cpu_state_t* cpu, uint32_t pid, t_log* logger) {
-    t_buffer* buf = crear_buffer();
+    t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, pid);
     empaquetar(buf, cpu->fd_kernel_memory, OP_CONTEXT_REQUEST);
 

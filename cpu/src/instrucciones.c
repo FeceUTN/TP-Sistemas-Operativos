@@ -70,7 +70,7 @@ static resultado_ejecucion exec_mov_in(cpu_state_t* cpu, instruccion_t* inst, t_
     const char* reg = inst->args[0];
     uint32_t direccion = (uint32_t)atoi(inst->args[1]);
 
-    t_buffer* buf = crear_buffer();
+    t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, cpu->contexto.pid);
     buffer_agregar_uint32(buf, direccion);
     buffer_agregar_uint32(buf, 4); /* tamaño: 4 bytes (32 bits) */
@@ -96,7 +96,7 @@ static resultado_ejecucion exec_mov_out(cpu_state_t* cpu, instruccion_t* inst, t
     bool ok;
     uint32_t valor = registro_obtener_valor(&cpu->contexto.registros, reg, &ok);
 
-    t_buffer* buf = crear_buffer();
+    t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, cpu->contexto.pid);
     buffer_agregar_uint32(buf, direccion);
     buffer_agregar_uint32(buf, valor);
@@ -115,7 +115,7 @@ static resultado_ejecucion exec_copy_mem(cpu_state_t* cpu, instruccion_t* inst, 
     uint32_t dir_dest = (uint32_t)atoi(inst->args[0]);
     uint32_t dir_orig = (uint32_t)atoi(inst->args[1]);
 
-    t_buffer* buf_read = crear_buffer();
+    t_buffer* buf_read = crear_buffer_dinamico();
     buffer_agregar_uint32(buf_read, cpu->contexto.pid);
     buffer_agregar_uint32(buf_read, dir_orig);
     buffer_agregar_uint32(buf_read, 4);
@@ -129,7 +129,7 @@ static resultado_ejecucion exec_copy_mem(cpu_state_t* cpu, instruccion_t* inst, 
     if (resp_read) eliminar_paquete(resp_read);
     log_lectura_memoria(logger, cpu->contexto.pid, dir_orig, valor);
 
-    t_buffer* buf_write = crear_buffer();
+    t_buffer* buf_write = crear_buffer_dinamico();
     buffer_agregar_uint32(buf_write, cpu->contexto.pid);
     buffer_agregar_uint32(buf_write, dir_dest);
     buffer_agregar_uint32(buf_write, valor);

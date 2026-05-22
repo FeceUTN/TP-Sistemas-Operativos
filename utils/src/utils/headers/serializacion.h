@@ -35,8 +35,11 @@ void empaquetar(t_buffer* buffer,int cliente_fd, int cod_op);
 void eliminar_paquete(t_paquete* paquete);
 t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete);
 
-// --- Funciones de buffer ---
-t_buffer* crear_buffer(void);
+t_buffer* crear_buffer(uint32_t size);
+void agregar_a_buffer(t_buffer* buffer,void* dato,uint32_t size);
+void leer_de_buffer(t_buffer* buffer,void* destino,uint32_t size);
+
+t_buffer* crear_buffer_dinamico(void);
 void buffer_agregar_uint8(t_buffer* buffer, uint8_t valor);
 void buffer_agregar_uint32(t_buffer* buffer, uint32_t valor);
 void buffer_agregar_string(t_buffer* buffer, const char* string);

@@ -3,7 +3,7 @@
 
 
 t_buffer* serializar_contexto(contexto_ejecucion_t* ctx) {
-    t_buffer* buffer = crear_buffer();
+    t_buffer* buffer = crear_buffer_dinamico();
 
     buffer_agregar_uint32(buffer, ctx->pid);
     buffer_agregar_uint32(buffer, ctx->registros.pc);
