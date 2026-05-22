@@ -4,6 +4,11 @@ void inicializarRecursosKMemory(char* ruta_config);
 
 int main(int argc, char* argv[]) {
 
+    t_log* logger = NULL;
+    t_config* config = NULL;
+    long puerto_escucha = 0;
+    t_dictionary* tabla_procesos = NULL;
+
     if(argc<2){ 
         printf("Error al iniciar Kernel Memory, falta de argumentos\n");
         return EXIT_FAILURE;

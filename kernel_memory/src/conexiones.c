@@ -23,7 +23,7 @@ int conectarCliente(int server_fd){
 
 void manejoServer(int server_fd){
     log_info(logger, "Servidor escuchando...");
-    pthread_t* hilo_cliente;
+    pthread_t hilo_cliente;
 
     while(1){
         int cliente_fd = conectarCliente(server_fd);
@@ -40,7 +40,7 @@ void manejoServer(int server_fd){
         *fd_ptr = cliente_fd;
 
         if(pthread_create(&hilo_cliente, NULL, atender_cliente_nuevo, (void*) fd_ptr) != 0){
-            LOG_ERROR(logger, "Error al crear hilo");
+            log_error(logger, "Error al crear hilo");
             free(fd_ptr);
             close(cliente_fd);
             continue;
@@ -78,17 +78,16 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
         break;
     
     default:
-        LOG_ERROR(logger, "Operacion desconocida o cliente no autorizado");
+        log_error(logger, "Operacion desconocida o cliente no autorizado");
         eliminar_paquete(paquete);
         close(cliente_fd);
         break;
     }
-    
+    printf("%d", resultado); //TODO: Ver si es necesario este resultado
     return NULL;
 }
 
 int manejoKScheduler(int cliente_fd){
-    int codop;
     int respuesta;
 
     int valor_inicial = espacioLibre();
@@ -100,7 +99,7 @@ int manejoKScheduler(int cliente_fd){
         t_paquete* paquete = recibir_paquete(cliente_fd);
         if(paquete == NULL){
             close(cliente_fd);
-            return NULL;
+            return -1;
         }
 
         switch (paquete->codigo_operacion){
@@ -120,11 +119,10 @@ int manejoKScheduler(int cliente_fd){
 }
 
 int manejoMStick(int cliente_fd){ // CHECK 3
-    
+    return 0;
 }
 
 int manejoCPU(int cliente_fd) {
-    int codop;
     int respuesta;
     u_int32_t pid;
 
@@ -132,7 +130,7 @@ int manejoCPU(int cliente_fd) {
         t_paquete* paquete = recibir_paquete(cliente_fd);
         if(paquete == NULL){
             close(cliente_fd);
-            return NULL;
+            return -1;
         }
         
         switch (paquete->codigo_operacion){
@@ -144,7 +142,7 @@ int manejoCPU(int cliente_fd) {
                 break;
             case OPCPU_INSTRUCCIONES:
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
-                t_proceso* proc = obtenerProceso(pid);
+                t_proceso* proc = obtener_proceso(pid);
                 enviar_instrucciones_proceso(cliente_fd, proc, paquete->codigo_operacion);
                 continue;
             default:
@@ -161,5 +159,5 @@ int manejoCPU(int cliente_fd) {
 }
 
 int manejoSwap(int cliente_fd){ // CHECK 3
-    
+    return 0;
 }

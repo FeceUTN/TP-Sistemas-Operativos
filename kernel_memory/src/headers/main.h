@@ -8,10 +8,10 @@
 #include "commons/config.h"
 #include <headers/conexiones.h>
 
-t_log* logger;
-t_config* config;
-long puerto_escucha;
-t_dictionary* tabla_procesos;
+extern t_log* logger;
+extern t_config* config;
+extern long puerto_escucha;
+extern t_dictionary* tabla_procesos;
 
 void inicializarRecursosKMemory(char* ruta_config);
 
