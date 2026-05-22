@@ -14,6 +14,21 @@
 #include<netdb.h>
 #include <string.h>
 
+
+typedef enum{
+    OPKM_INIT_PROC
+}t_codigoop_kmem;
+
+typedef enum{
+    OPCPU_SEND_PROC
+}t_codigoop_cpu;
+
+typedef enum{
+    ACEPTADO,
+    DENEGADO
+}t_cod_respuesta;
+
+
 int iniciar_servidor(long puerto);
 int crear_conexion(char* ip, long puerto);
 int esperar_cliente(int socket_servidor);

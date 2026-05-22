@@ -44,7 +44,7 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->estado=NEW;
     pcb->PID=pid_asign;
-    pcb->path=path_proceso; //rev
+    pcb->path=string_duplicate(path_proceso); //rev
     pcb->prioridad = prioridad;
     //y resto de elementos (si hay)
 
@@ -57,8 +57,9 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     //sem de productor consumidor al plan.larg
 }
 
-void planificador_largo(){
-    // aviso de creacion de nuevo proceso
+void* planificador_largo(){
+    while(1){
+        // aviso de creacion de nuevo proceso
 
     //mutex a cola new
     t_pcb* pcb = queue_pop(cola_new);
@@ -69,18 +70,21 @@ void planificador_largo(){
     //mutex
     queue_push(cola_ready,pcb);
     //mutex
+    }
+
+    return NULL;
 
 } //listo
 
-void planificador_corto(){
+void* planificador_corto(){
     char* algoritmo = config_get_string_value(config, "PLANIFICATION ALGORITHM");
     int quantum_rr = config_get_int_value(config, "RR_QUANTUM");
 
-    if(strcmp(algoritmo,"FIFO")){
+    if(strcmp(algoritmo,"FIFO")==0){
         fifo();
-    }else if(strcmp(algoritmo,"RR")){
+    }else if(strcmp(algoritmo,"RR")==0){
         rr();
-    }else if(strcmp(algoritmo,"CMN")){
+    }else if(strcmp(algoritmo,"CMN")==0){
         //cmn();
     }else{
         //log error de alg desconocido
@@ -158,7 +162,7 @@ t_cpu* elegir_cpu_libre(){
 }
 
 void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
-    cpu->pcb_actual;
+    cpu->pcb_actual=pcb;
     int estado_anterior = pcb->estado;
     pcb->estado = EXEC;
     //LOG OBL
@@ -172,7 +176,7 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     free(buffer);
 }
 
-void correr_quantum(void* arg){
+void* correr_quantum(void* arg){
     t_args_timer* args = (t_args_timer*)arg;
     usleep(quantum_rr * 1000);
     if(args->cpu->pcb_actual !=NULL && args->cpu->pcb_actual->PID == args->pid){ //sigue el mismo proceso

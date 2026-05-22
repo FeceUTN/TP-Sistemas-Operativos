@@ -3,6 +3,7 @@
 
 #include<commons/collections/queue.h>
 #include"utils/headers/serializacion.h"
+#include"utils/headers/conexiones.h"
 
 int pid_counter = 0;
 extern cola_new;
@@ -12,7 +13,7 @@ extern lista_cpus;
 extern config;
 extern quantum_rr;
 
-void planificador_largo();
+void* planificador_largo();
 void gestionar_creacion_proceso(char* path_proceso,int prioridad);
 
 typedef enum{
@@ -32,19 +33,6 @@ typedef struct
     char* path;
     Estado estado;
 }t_pcb;
-
-typedef enum{
-    OPKM_INIT_PROC
-}t_codigoop_kmem;
-
-typedef enum{
-    OPCPU_SEND_PROC
-}t_codigoop_cpu;
-
-typedef enum{
-    ACEPTADO,
-    DENEGADO
-}t_cod_respuesta;
 
 typedef struct{
     int cpu_id;
