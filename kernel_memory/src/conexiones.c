@@ -23,6 +23,7 @@ int conectarCliente(int server_fd){
 
 void manejoServer(int server_fd){
     log_info(logger, "Servidor escuchando...");
+    pthread_t* hilo_cliente;
 
     while(1){
         int cliente_fd = conectarCliente(server_fd);
@@ -38,19 +39,19 @@ void manejoServer(int server_fd){
         }
         *fd_ptr = cliente_fd;
 
-        pthread_t hilo;
-        if(pthread_create(&hilo, NULL, atender_cliente_nuevo, (void*) fd_ptr) != 0){
+        if(pthread_create(&hilo_cliente, NULL, atender_cliente_nuevo, (void*) fd_ptr) != 0){
             LOG_ERROR(logger, "Error al crear hilo");
             free(fd_ptr);
             close(cliente_fd);
             continue;
         }
-        pthread_detach(hilo);
+        pthread_detach(hilo_cliente);
     }
 }
 
 void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos 
     int cliente_fd = *(int*) arg;
+    int resultado;
     free(arg); 
 
     t_paquete* paquete = recibir_paquete(cliente_fd);
@@ -63,12 +64,14 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
     switch (paquete->codigo_operacion)
     {
     case CPU:
+        resultado = manejoCPU(cliente_fd);
         break;
 
     case MSTICK:
         break;
     
     case KSCHEDULER:
+        resultado = manejoKScheduler(cliente_fd);
         break;
 
     case SWAP:
@@ -82,4 +85,36 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
     }
     
     return NULL;
+}
+
+int manejoKScheduler(int cliente_fd){
+
+}
+
+int manejoMStick(int cliente_fd){ // CHECK 3
+    
+}
+
+int manejoCPU(int cliente_fd) {
+    t_paquete* paquete;
+    int codop;
+
+    int valor_inicial = espacioLibre();
+    t_buffer* buffer_inicial = crear_buffer(sizeof(int));
+    agregar_a_buffer(buffer_inicial, &valor_inicial, sizeof(int));
+    empaquetar(buffer_inicial, cliente_fd, OPKM_MEM_LIBRE);
+
+    while (1) {
+        
+
+        t_buffer* buffer_bucle = crear_buffer(sizeof(int));
+        agregar_a_buffer(buffer_bucle, &nuevo_valor, sizeof(int));
+        empaquetar(buffer_bucle, cliente_fd, nuevo_codigo_operacion);
+    }
+    
+    return 0;
+}
+
+int manejoSwap(int cliente_fd){ // CHECK 3
+    
 }

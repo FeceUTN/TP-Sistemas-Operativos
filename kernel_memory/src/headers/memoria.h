@@ -8,6 +8,7 @@
 #include "commons/collections/list.h"
 
 int espacioActual;
+int espacioLibre();
 
 typedef struct {
     uint32_t id;

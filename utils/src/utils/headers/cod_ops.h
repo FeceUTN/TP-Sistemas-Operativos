@@ -27,4 +27,18 @@ typedef enum {
     HSK_IO
 } t_codops_cliente;
 
+typedef enum{
+    OPKM_INIT_PROC,
+    OPKM_MEM_LIBRE
+}t_codigoop_kmem;
+
+typedef enum{
+    OPCPU_SEND_PROC
+}t_codigoop_cpu;
+
+typedef enum{
+    ACEPTADO,
+    DENEGADO
+}t_cod_respuesta;
+
 #endif
