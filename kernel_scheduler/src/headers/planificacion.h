@@ -3,7 +3,8 @@
 
 #include<commons/collections/queue.h>
 #include"utils/headers/serializacion.h"
-#include"utils/headers/conexiones.h"
+#include"utils/headers/cod_ops.h"
+#include<pthread.h>
 
 int pid_counter = 0;
 extern cola_new;

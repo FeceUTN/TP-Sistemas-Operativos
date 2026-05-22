@@ -72,7 +72,6 @@ void manejar_conexion_cpu(int socket_cliente){
 
     int activo=1;
     while(activo){
-        int codigo_op;
         t_paquete* paquete = recibir_paquete(socket_cliente);
 
         if(paquete==NULL){
@@ -80,7 +79,7 @@ void manejar_conexion_cpu(int socket_cliente){
             break;
         }
 
-        switch(codigo_op){ //desempaquetar
+        switch(paquete->codigo_operacion){ //desempaquetar
             case SYS_INIT_PROC:{
                 t_paquete_proceso* paquete_proc = desempaquetar_proceso(paquete);
                 gestionar_creacion_proceso(paquete_proc->path, paquete_proc->prioridad);

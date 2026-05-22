@@ -55,7 +55,7 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     //mutex
 
     //sem de productor consumidor al plan.larg
-}
+}//listo
 
 void* planificador_largo(){
     while(1){
@@ -77,7 +77,7 @@ void* planificador_largo(){
 } //listo
 
 void* planificador_corto(){
-    char* algoritmo = config_get_string_value(config, "PLANIFICATION ALGORITHM");
+    char* algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
     int quantum_rr = config_get_int_value(config, "RR_QUANTUM");
 
     if(strcmp(algoritmo,"FIFO")==0){
@@ -89,6 +89,7 @@ void* planificador_corto(){
     }else{
         //log error de alg desconocido
     }
+    return NULL;
 }
 
 // plani corto_ algoritmos
@@ -101,12 +102,13 @@ void fifo(){
         if(queue_is_empty(cola_ready)){
             // devolver semaforos
         }
-        t_pcb* pcb = queue_pop(cola_ready);
+        t_pcb* pcb = queue_peek(cola_ready);
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
-            // devolver recursos por desconexion o no libres
+            // devolver semaforos por desconexion o no libres
         }
+        pcb = queue_pop(cola_ready);
         mandar_proc_a_cpu(pcb,cpu);
     }
 }
@@ -119,14 +121,14 @@ void rr(){
         if(queue_is_empty(cola_ready)){
             // devolver semaforos
         }
-        t_pcb* pcb = queue_pop(cola_ready);
+        t_pcb* pcb = queue_peek(cola_ready);
         //devolver mutex
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
             //devolver a la cola y devolver semaforos
-            // ver si hay alguna manera de no sacar por completo al proceso
         }
+        pcb = queue_pop(cola_ready);
 
         mandar_proc_a_cpu(pcb,cpu);
 
@@ -135,7 +137,9 @@ void rr(){
         args->cpu = cpu;
         args->pid= pcb->PID;
 
-        //mandar un hilo con correr quantum y se libera args en esa funcion
+        pthread_t hilo_quantum;
+        pthread_create(&hilo_quantum,NULL,correr_quantum,NULL);
+        pthread_detach(hilo_quantum);
 
     }
 }
@@ -180,7 +184,10 @@ void* correr_quantum(void* arg){
     t_args_timer* args = (t_args_timer*)arg;
     usleep(quantum_rr * 1000);
     if(args->cpu->pcb_actual !=NULL && args->cpu->pcb_actual->PID == args->pid){ //sigue el mismo proceso
-        //interrupcion
+        t_buffer* buffer = malloc(sizeof(t_buffer));
+        buffer->size=sizeof(int);
+        buffer->stream=malloc(buffer->size);
+        memcpy(buffer,&(args->pid),OPCPU_INTERRUPT_PROC);
     } 
     free(args);
     return NULL;

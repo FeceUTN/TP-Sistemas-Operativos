@@ -22,8 +22,13 @@ int main(int argc, char* argv[]) {
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
     //iniciar plani largo con un hilo
+    pthread_t hilo_planilargo, hilo_planicorto;
+    pthread_create(&hilo_planilargo,NULL,planificador_largo,NULL);
+    pthread_detach(hilo_planilargo);
+    pthread_create(&hilo_planicorto,NULL,planificador_corto,NULL);
+    pthread_detach(hilo_planicorto);
 
-    // logica de atender cliente en varios hilos: En un bucle
+    // logica de atender cpu en varios hilos: En un bucle
     
 
     return 0;
