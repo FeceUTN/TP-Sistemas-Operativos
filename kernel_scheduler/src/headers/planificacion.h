@@ -8,6 +8,8 @@ int pid_counter = 0;
 extern cola_new;
 extern cola_ready;
 extern socket_conexion;  // a kmem.
+extern lista_cpus;
+extern config;
 
 void planificador_largo();
 void gestionar_creacion_proceso(char* path_proceso,int prioridad);
@@ -15,6 +17,7 @@ void gestionar_creacion_proceso(char* path_proceso,int prioridad);
 typedef enum{
     NEW = 0,
     READY,
+    EXEC,
     BLOCKED,
     SUSP_BLOCKED,
     SUSP_READY,
@@ -30,13 +33,24 @@ typedef struct
 }t_pcb;
 
 typedef enum{
-    OP_INIT_PROC = 0
+    OPKM_INIT_PROC
 }t_codigoop_kmem;
 
 typedef enum{
-    ACEPTADO=0,
+    OPCPU_SEND_PROC
+}t_codigoop_cpu;
+
+typedef enum{
+    ACEPTADO,
     DENEGADO
 }t_cod_respuesta;
+
+typedef struct{
+    int cpu_id;
+    int socket;
+    bool ocupada;
+    t_pcb* pcb_actual;
+}t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar
 
 
 

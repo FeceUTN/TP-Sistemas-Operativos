@@ -27,6 +27,7 @@ t_config* config;
 
 t_queue* cola_new;
 t_queue* cola_ready;
+t_list* lista_cpus;
 
 void inicializar_recursos(char* ruta_config);
 

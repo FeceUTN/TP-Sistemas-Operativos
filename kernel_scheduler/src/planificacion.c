@@ -1,20 +1,6 @@
 #include "headers/planificacion.h"
 extern pid_counter;
 
-void planificador_largo(){
-    // aviso de creacion de nuevo proceso
-
-    //mutex a cola new
-    t_pcb* pcb = queue_pop(cola_new);
-    //mutex
-
-    pcb->estado = READY;
-
-    //mutex
-    queue_push(cola_ready,pcb);
-    //mutex
-
-} //listo
 
 // empiezo con el tratamiento de la syscall de creacion de procesos
 
@@ -25,6 +11,7 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     int pid_asign=pid_counter;
     //mutex
 
+    /*
     t_buffer* buffer = malloc(sizeof(t_buffer));
     int length_path = strlen(path_proceso)+1;
     buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
@@ -51,6 +38,8 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
         //log error
         return;
     }
+        SE USA PERO NO ACA. LO GUARDO
+    */
 
     t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->estado=NEW;
@@ -68,3 +57,112 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     //sem de productor consumidor al plan.larg
 }
 
+void planificador_largo(){
+    // aviso de creacion de nuevo proceso
+
+    //mutex a cola new
+    t_pcb* pcb = queue_pop(cola_new);
+    //mutex
+
+    pcb->estado = READY;
+
+    //mutex
+    queue_push(cola_ready,pcb);
+    //mutex
+
+} //listo
+
+void planificador_corto(){
+    char* algoritmo = config_get_string_value(config, "PLANIFICATION ALGORITHM");
+    int quantum_rr = config_get_int_value(config, "RR_QUANTUM");
+
+    if(strcmp(algoritmo,"FIFO")){
+        fifo();
+    }else if(strcmp(algoritmo,"RR")){
+        rr();
+    }else if(strcmp(algoritmo,"CMN")){
+        //cmn();
+    }else{
+        //log error de alg desconocido
+    }
+}
+
+// plani corto_ algoritmos
+
+void fifo(){
+    while(1){
+        // semaforo de procesos en ready
+        // semaforo de cpus libres
+
+        if(queue_is_empty(cola_ready)){
+            // devolver semaforos
+        }
+        t_pcb* pcb = queue_pop(cola_ready);
+
+        t_cpu* cpu = elegir_cpu_libre();
+        if(!cpu){
+            // devolver recursos por desconexion o no libres
+        }
+        mandar_proc_a_cpu(pcb,cpu);
+    }
+}
+
+void rr(){
+    while(1){
+        // semaforo de procesos en ready
+        // semaforo de cpus libres
+
+        if(queue_is_empty(cola_ready)){
+            // devolver semaforos
+        }
+        t_pcb* pcb = queue_pop(cola_ready);
+        //devolver mutex
+
+        t_cpu* cpu = elegir_cpu_libre();
+        if(!cpu){
+            //devolver a la cola y devolver semaforos
+            // ver si hay alguna manera de no sacar por completo al proceso
+        }
+
+        mandar_proc_a_cpu(pcb,cpu);
+
+        // quantum ?
+
+    }
+}
+
+
+
+
+t_cpu* elegir_cpu_libre(){
+    if(lista_cpus == NULL || list_is_empty(lista_cpus)){
+        return NULL;
+    }
+    t_cpu* cpu_elegido = NULL;
+
+    //mutex
+    for(int i=0; i< list_size(lista_cpus); i++){
+        t_cpu* cpu = list_get(lista_cpus,i);
+        if(!cpu->ocupada){
+            cpu_elegido = cpu;
+            cpu->ocupada = true;
+            break;
+        }
+    }
+    return cpu_elegido;
+}
+
+void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
+    cpu->pcb_actual;
+    int estado_anterior = pcb->estado;
+    pcb->estado = EXEC;
+    //LOG OBL
+
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->size = sizeof(uint32_t);
+    buffer->stream = malloc(buffer->size);
+    memcpy(buffer->stream, &(pcb->PID),sizeof(uint32_t));
+    empaquetar(buffer,cpu->socket,OPCPU_SEND_PROC);
+
+    free(buffer);
+}
