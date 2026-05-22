@@ -6,6 +6,7 @@
 #include<commons/log.h>
 #include<headers/conexion.h>
 #include<commons/collections/queue.h>
+#include<pthread.h>
 
 int server_fd;
 int socket_cliente;

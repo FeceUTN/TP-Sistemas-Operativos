@@ -11,8 +11,9 @@
 extern t_log* logger;
 extern t_config* config;
 
-int conectar_kernel_memory();
-int conectar_kernel_scheduler();
-int conectar_memory_stick();
+int conectar_dispatch(t_config* config, t_log* logger, int cpu_id);
+int conectar_interrupt(t_config* config, t_log* logger, int cpu_id);
+int conectar_kernel_memory(t_config* config, t_log* logger);
+
 
 #endif
