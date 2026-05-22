@@ -85,3 +85,55 @@ t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete){
     return paquete_proc;
 }
 
+// ===================== Funciones de buffer =====================
+
+t_buffer* crear_buffer(void) {
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->size = 0;
+    buffer->offset = 0;
+    buffer->stream = NULL;
+    return buffer;
+}
+
+void buffer_agregar_uint8(t_buffer* buffer, uint8_t valor) {
+    buffer->stream = realloc(buffer->stream, buffer->size + sizeof(uint8_t));
+    memcpy(buffer->stream + buffer->size, &valor, sizeof(uint8_t));
+    buffer->size += sizeof(uint8_t);
+}
+
+void buffer_agregar_uint32(t_buffer* buffer, uint32_t valor) {
+    buffer->stream = realloc(buffer->stream, buffer->size + sizeof(uint32_t));
+    memcpy(buffer->stream + buffer->size, &valor, sizeof(uint32_t));
+    buffer->size += sizeof(uint32_t);
+}
+
+void buffer_agregar_string(t_buffer* buffer, const char* string) {
+    uint32_t len = strlen(string) + 1; // incluye '\0'
+    buffer_agregar_uint32(buffer, len);
+    buffer->stream = realloc(buffer->stream, buffer->size + len);
+    memcpy(buffer->stream + buffer->size, string, len);
+    buffer->size += len;
+}
+
+uint8_t buffer_leer_uint8(t_buffer* buffer) {
+    uint8_t valor;
+    memcpy(&valor, buffer->stream + buffer->offset, sizeof(uint8_t));
+    buffer->offset += sizeof(uint8_t);
+    return valor;
+}
+
+uint32_t buffer_leer_uint32(t_buffer* buffer) {
+    uint32_t valor;
+    memcpy(&valor, buffer->stream + buffer->offset, sizeof(uint32_t));
+    buffer->offset += sizeof(uint32_t);
+    return valor;
+}
+
+char* buffer_leer_string(t_buffer* buffer) {
+    uint32_t len = buffer_leer_uint32(buffer);
+    char* string = malloc(len);
+    memcpy(string, buffer->stream + buffer->offset, len);
+    buffer->offset += len;
+    return string;
+}
+
