@@ -30,6 +30,9 @@ t_config* config;
 t_queue* cola_new;
 t_queue* cola_ready;
 t_list* lista_cpus;
+t_list* lista_ios;
+t_list* lista_blocked;
+t_list* lista_recursos;
 
 void inicializar_recursos(char* ruta_config);
 

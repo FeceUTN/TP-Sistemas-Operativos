@@ -6,9 +6,14 @@
 #include<utils/headers/conexiones.h>
 #include"headers/planificacion.h"
 #include<utils/headers/serializacion.h>
+#include<utils/headers/cod_ops.h>
 
-extern t_config* config;
-extern t_log* logger;
+extern config;
+extern logger;
+extern lista_ios;
+extern lista_blocked;
+extern cola_ready;
+extern lista_recursos;
 
 int crear_server();
 int conectar_cliente(int server_fd);
@@ -20,10 +25,16 @@ void manejar_conexion_io(int socket_cliente);
 typedef enum{
     SYS_INIT_PROC
 }t_codop_sys;
+typedef struct{
+    int socket;
+    char* nombre;
+}t_io;
 
-typedef enum{
-    HSK_CPU,
-    HSK_IO
-}t_codops_cliente;
+typedef struct{
+    char* nombre;
+    int instancias;
+    t_queue* cola_bloqueados;
+    pthread_mutex_t mutex_recursos;
+}t_recurso;
 
 #endif

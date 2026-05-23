@@ -87,13 +87,178 @@ void manejar_conexion_cpu(int socket_cliente){
                 break;
             }
 
+            case MOTIVO_FIN_QUANTUM:{
+                t_cpu* cpu=obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                if(pcb!=NULL){
+                    int estado_anterior=pcb->estado;
+                    pcb->estado = READY;
+
+                    //logs
+
+                    queue_push(cola_ready,pcb);
+
+                    cpu->pcb_actual=NULL;
+                    cpu->ocupada=false;
+
+                    //aviso a los planis
+                }else{
+                    //error
+                }
+                break;
+            }
+
+            case MOTIVO_EXIT:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                if(pcb==NULL){
+                    //error
+                }
+
+                int estado_ant=pcb->estado;
+                pcb->estado=EXIT;
+
+                //log
+
+                //mensaje de liberar memoria
+
+                if(pcb->path) free(pcb->path);
+                free(pcb);
+                cpu->pcb_actual=NULL;
+                cpu->ocupada=false;
+                //post a cpus libres
+                break;
+            }
+
+            case OP_IO_SLEEP:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                int offset=0;
+                int length_nombre_io;
+                memcpy(&length_nombre_io,paquete->buffer->stream+offset,sizeof(int));
+                offset+=sizeof(int);
+                char* nombre_io = malloc(length_nombre_io);
+                memcpy(nombre_io,paquete->buffer->stream+offset,sizeof(int));
+                offset+=length_nombre_io;
+                int unidades_trabajo;
+                memcpy(&unidades_trabajo, paquete->buffer->stream+offset,sizeof(int));
+                offset+=sizeof(int);
+
+                int estado_anterior=pcb->estado;
+                pcb->estado = BLOCKED;
+
+                //logs
+
+                int socket_io = obtener_socket_io(nombre_io);//buscar?
+                if(socket_io<0){
+                    //error
+                }
+
+                t_buffer* buffer = malloc(sizeof(t_buffer));
+                buffer->size=sizeof(uint32_t) + sizeof(int);
+                buffer->stream = malloc(buffer->size);
+                int offset_io = 0;
+                memcpy(buffer->stream+offset_io,&(pcb->PID),sizeof(uint32_t));
+                offset_io+= sizeof(uint32_t);
+                memcpy(buffer->stream + offset_io,&unidades_trabajo,sizeof(int));
+                empaquetar(buffer,socket_io,OPIO_EXECUTE_PROC);
+
+                cpu->pcb_actual=NULL;
+                cpu->ocupada=false;
+                //semaforo a cpu libre
+            
+
+                free(nombre_io);
+                break;
+            }
+
+            case SYSCALL_MUTEX_LOCK:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                int offset=0;
+                int length_nombre;
+                memcpy(&length_nombre,paquete->buffer->stream+offset,sizeof(int));
+                offset+=sizeof(int);
+                char* nombre_recurso = malloc(length_nombre);
+                memcpy(nombre_recurso, paquete->buffer->stream+offset,length_nombre);
+
+                t_recurso* recurso = buscar_recurso(nombre_recurso);
+
+                if(recurso!=NULL){
+
+                    if(recurso->instancias < 0){
+                    int estado_anterior = pcb->estado;
+                    pcb->estado=BLOCKED;
+
+                    //logs
+
+                    queue_push(recurso->cola_bloqueados,pcb);
+
+                    cpu->pcb_actual=NULL;
+                    cpu->ocupada=false;
+                    //sem a cpu libres
+                    }else{
+                            int respuesta = 1;
+                    send(socket_cliente,&respuesta,sizeof(int),0);
+                    }
+                }else{
+                    //log error
+                }
+                free(nombre_recurso);
+                break;
+            }
+
+            case SYSCALL_MUTEX_UNLOCK:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                int offset = 0;
+                int length_nombre;
+                memcpy(&length_nombre,paquete->buffer->stream+offset,sizeof(int));
+                offset+=sizeof(int);
+
+                char* nombre_recurso=malloc(length_nombre);
+                memcpy(nombre_recurso,paquete->buffer->stream+offset,length_nombre);
+
+                t_recurso* recurso = buscar_recurso(nombre_recurso);
+
+                if(recurso!=NULL){
+                    recurso->instancias++;
+
+                    if(recurso->instancias <= 0){
+                    t_pcb* pcb_desb = queue_pop(recurso->cola_bloqueados);
+
+                        if(pcb_desb != NULL){
+                            int estado_ant = pcb_desb->estado;
+                            pcb_desb->estado=READY;
+
+                            //log
+
+                            queue_push(cola_ready,pcb_desb);
+
+                            //sem
+                        }
+                    }
+
+                int respuesta = 1;
+                send(socket_cliente,&respuesta,sizeof(int),0);
+
+                }else{
+                    //error
+                }
+                free(nombre_recurso);
+                break;
+            }
+
         }
-
-        eliminar_paquete(paquete);
-
+            eliminar_paquete(paquete);
     }
+    
     close(socket_cliente);
 }
+
 
 void manejar_conexion_io(int socket_cliente){
     int tamaño_nombre;
@@ -104,7 +269,111 @@ void manejar_conexion_io(int socket_cliente){
 
     //log info
 
-    //otras cosas
+    //guardar nueva io
 
     free(nombre_io);
+
+    int activo=1;
+    while(1){
+        t_paquete* paquete= recibir_paquete(socket_cliente);
+        if(paquete==NULL){
+            //error
+            break;
+        }
+
+        switch(paquete->codigo_operacion){
+            case OPIO_FIN_PROC:{
+                uint32_t pid_desbl=0; //desempaquetar pid
+                memcpy(&pid_desbl,paquete->buffer->stream,sizeof(uint32_t));
+                t_pcb* pcb=bucar_pcb_global(pid_desbl);
+
+                if(pcb==NULL){
+                    //log error
+                }
+                
+                int estado_anterior = pcb->estado;
+                pcb->estado=READY;
+                //log
+
+                queue_push(cola_ready,pcb);
+                //sem de nuevo proceso en cola ready
+
+                break;    
+        }
+
+            default: 
+                //log
+                break;
+        }
+
+        eliminar_paquete(paquete);
+    }
+}
+
+t_cpu* obtener_cpu(int socket_des){
+    t_cpu* cpu = NULL;
+    for(int i =0;i<list_size(lista_cpus);i++){
+        t_cpu* cpuX = list_get(lista_cpus,i);
+        if(cpuX->socket ==socket_des){
+            cpu = cpuX;
+            break;
+        }
+    }
+    return cpu;
+}
+
+int obtener_socket_io(char* nombre_io){
+    int socket = -1;
+    // ver que no este vacia
+
+    for(int i =0; i < list_size(lista_ios);i++){
+        t_io* modulo_io = list_get(lista_ios,i);
+        if(strcmp(modulo_io->nombre,nombre_io)==0){
+            socket = modulo_io->socket;
+            break;
+        }
+    }
+    return socket;
+}
+
+t_pcb* buscar_pcb_global(int pid){
+    t_pcb* pcb= NULL;
+
+    if(lista_blocked ==NULL || list_is_empty(lista_blocked)){
+        return NULL;
+    }
+
+    for(int i=0 ;i <list_size(lista_blocked);i++){
+        t_pcb* pcbX = list_get(lista_blocked,i);
+        if(pcbX->PID == pid){
+            pcb = pcbX;
+            list_remove(lista_blocked,i);
+            break;
+        }
+    }
+    return pcb;
+}
+
+t_recurso* buscar_recurso(char* nombre_recurso){
+    t_recurso* recurso = NULL;
+
+    if(lista_recursos !=NULL || !list_is_empty(lista_recursos)){
+        for(int i = 0; i<list_size(lista_recursos);i++){
+            t_recurso* recursoX = list_get(lista_recursos,i);
+            if(strcmp(recurso->nombre, nombre_recurso) == 0){
+                recurso = recursoX;
+                break;
+            }
+        }
+    }
+    return recurso;
+}
+
+void mandar_mensaje_liberar_memoria(uint32_t pid){
+    t_buffer* buffer=malloc(sizeof(t_buffer));
+    buffer->size=sizeof(uint32_t);
+    buffer->stream= malloc(buffer->size);
+
+    memcpy(buffer->stream,&pid,sizeof(uint32_t));
+    empaquetar(buffer,socket_conexion,OPKM_MEM_LIBRE);
 }

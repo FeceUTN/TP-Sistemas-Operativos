@@ -47,6 +47,4 @@ typedef struct{
     int pid;
 }t_args_timer;
 
-
-
 #endif

@@ -85,6 +85,11 @@ typedef enum{
 }t_codigoop_cpu;
 
 typedef enum{
+    OPIO_EXECUTE_PROC,
+    OPIO_FIN_PROC
+}t_codigo_io;
+
+typedef enum{
     ACEPTADO,
     DENEGADO
 }t_cod_respuesta;
