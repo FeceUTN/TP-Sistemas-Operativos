@@ -6,13 +6,13 @@
 #include"utils/headers/cod_ops.h"
 #include<pthread.h>
 
-extern pid_counter;
-extern cola_new;
-extern cola_ready;
-extern socket_conexion;  // a kmem.
-extern lista_cpus;
-extern config;
-extern quantum_rr;
+extern int pid_counter;
+extern t_queue* cola_new;
+extern t_queue* cola_ready;
+extern int socket_conexion;  // a kmem.
+extern t_list* lista_cpus;
+extern t_config* config;
+extern int quantum_rr;
 typedef enum{
     NEW = 0,
     READY,

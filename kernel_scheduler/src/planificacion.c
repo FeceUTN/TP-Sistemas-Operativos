@@ -187,7 +187,7 @@ void* correr_quantum(void* arg){
         t_buffer* buffer = malloc(sizeof(t_buffer));
         buffer->size=sizeof(uint32_t);
         buffer->stream=malloc(buffer->size);
-        memcpy(buffer,&(args->pid),sizeof(uint32_t));
+        memcpy(buffer->stream,&(args->pid),sizeof(uint32_t));
         empaquetar(buffer,args->cpu->socket,OPCPU_INTERRUPT_PROC);
     } 
     free(args);
