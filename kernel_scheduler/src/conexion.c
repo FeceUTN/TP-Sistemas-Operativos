@@ -121,7 +121,7 @@ void manejar_conexion_cpu(int socket_cliente){
 
                 //log
 
-                //mensaje de liberar memoria
+                mandar_mensaje_liberar_memoria(pcb->PID);
 
                 if(pcb->path) free(pcb->path);
                 free(pcb);
@@ -187,6 +187,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 t_recurso* recurso = buscar_recurso(nombre_recurso);
 
                 if(recurso!=NULL){
+                    recurso->instancias--;
 
                     if(recurso->instancias < 0){
                     int estado_anterior = pcb->estado;
@@ -285,7 +286,7 @@ void manejar_conexion_io(int socket_cliente){
             case OPIO_FIN_PROC:{
                 uint32_t pid_desbl=0; //desempaquetar pid
                 memcpy(&pid_desbl,paquete->buffer->stream,sizeof(uint32_t));
-                t_pcb* pcb=bucar_pcb_global(pid_desbl);
+                t_pcb* pcb=buscar_pcb_global(pid_desbl);
 
                 if(pcb==NULL){
                     //log error
@@ -357,7 +358,7 @@ t_pcb* buscar_pcb_global(int pid){
 t_recurso* buscar_recurso(char* nombre_recurso){
     t_recurso* recurso = NULL;
 
-    if(lista_recursos !=NULL || !list_is_empty(lista_recursos)){
+    if(lista_recursos !=NULL && !list_is_empty(lista_recursos)){
         for(int i = 0; i<list_size(lista_recursos);i++){
             t_recurso* recursoX = list_get(lista_recursos,i);
             if(strcmp(recurso->nombre, nombre_recurso) == 0){

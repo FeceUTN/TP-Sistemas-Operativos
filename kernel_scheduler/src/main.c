@@ -1,7 +1,7 @@
 #include"headers/main.h"
 
 int main(int argc, char* argv[]) {
-    if(argc<2){ 
+    if(argc<3){ 
         printf("Error al iniciar Kernel Schedule, falta de argumentos");
         return EXIT_FAILURE;
     }
@@ -15,9 +15,6 @@ int main(int argc, char* argv[]) {
 
     int puerto = config_get_int_value(config,"PUERTO_KMEMORY");
 
-    socket_cliente = conectar_cliente(server_fd);
-
-    // Parte de cliente con kmemory
 
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
@@ -28,7 +25,19 @@ int main(int argc, char* argv[]) {
     pthread_create(&hilo_planicorto,NULL,planificador_corto,NULL);
     pthread_detach(hilo_planicorto);
 
-    // logica de atender cpu en varios hilos: En un bucle
+    crear_primer_proceso(ruta_proceso);
+
+    while(1){
+        int* socket_cliente_puntero = malloc(sizeof(int));
+        *socket_cliente_puntero= esperar_cliente(server_fd);
+        if(*socket_cliente_puntero>0){
+            pthread_t hilo_cliente;
+            pthread_create(&hilo_cliente, NULL, atender_cliente,socket_cliente_puntero);
+            pthread_detach(hilo_cliente);
+        }else{
+            free(socket_cliente_puntero);
+        }
+    }
     
 
     return 0;
@@ -55,4 +64,19 @@ void inicializar_recursos(char* ruta_config){
     
     log_info(logger, "Recursos del Scheduler inicializados. Algoritmo principal: %s", algoritmo_planificacion);
 
+}
+
+void crear_primer_proceso(char* ruta){
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    pid_counter=0;
+    pcb->estado=NEW;
+    pcb->path=ruta;
+    pcb->PID=0;
+    pcb->prioridad; //no se cual es la prioridad
+
+    //log
+    //mutex
+    queue_push(cola_new,pcb);
+
+    //sem al plani largo
 }

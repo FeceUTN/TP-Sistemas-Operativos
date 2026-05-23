@@ -21,7 +21,11 @@ int iniciar_conexion_kmem(char* ip, long puerto);
 void* atender_cliente(void* arg);
 void manejar_conexion_cpu(int socket_cliente);
 void manejar_conexion_io(int socket_cliente);
-
+t_cpu* obtener_cpu(int socket_des);
+int obtener_socket_io(char* nombre_io);
+t_pcb* buscar_pcb_global(int pid);
+t_recurso* buscar_recurso(char* nombre_recurso);
+void mandar_mensaje_liberar_memoria(uint32_t pid);
 typedef enum{
     SYS_INIT_PROC
 }t_codop_sys;

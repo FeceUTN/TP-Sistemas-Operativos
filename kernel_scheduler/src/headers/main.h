@@ -22,7 +22,7 @@ char** algoritmos_colas;
 int quantum_rr;
 char* desalojo_colas;
 int tiempo_suspension;
-int quantum_rr;
+int pid_counter;
 
 t_log* logger;
 t_config* config;
@@ -35,5 +35,6 @@ t_list* lista_blocked;
 t_list* lista_recursos;
 
 void inicializar_recursos(char* ruta_config);
+void crear_primer_proceso(char* ruta);
 
 #endif

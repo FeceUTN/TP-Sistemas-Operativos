@@ -6,17 +6,13 @@
 #include"utils/headers/cod_ops.h"
 #include<pthread.h>
 
-int pid_counter = 0;
+extern pid_counter;
 extern cola_new;
 extern cola_ready;
 extern socket_conexion;  // a kmem.
 extern lista_cpus;
 extern config;
 extern quantum_rr;
-
-void* planificador_largo();
-void gestionar_creacion_proceso(char* path_proceso,int prioridad);
-
 typedef enum{
     NEW = 0,
     READY,
@@ -46,5 +42,14 @@ typedef struct{
     t_cpu* cpu;
     int pid;
 }t_args_timer;
+
+void gestionar_creacion_proceso(char* path_proceso, int prioridad);
+void* planificador_largo();
+void* planificador_corto();
+void fifo();
+void rr();
+t_cpu* elegir_cpu_libre();
+void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu);
+void* correr_quantum(void* arg);
 
 #endif

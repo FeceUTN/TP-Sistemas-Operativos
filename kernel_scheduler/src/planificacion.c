@@ -138,7 +138,7 @@ void rr(){
         args->pid= pcb->PID;
 
         pthread_t hilo_quantum;
-        pthread_create(&hilo_quantum,NULL,correr_quantum,NULL);
+        pthread_create(&hilo_quantum,NULL,correr_quantum,args);
         pthread_detach(hilo_quantum);
 
     }
@@ -185,9 +185,10 @@ void* correr_quantum(void* arg){
     usleep(quantum_rr * 1000);
     if(args->cpu->pcb_actual !=NULL && args->cpu->pcb_actual->PID == args->pid){ //sigue el mismo proceso
         t_buffer* buffer = malloc(sizeof(t_buffer));
-        buffer->size=sizeof(int);
+        buffer->size=sizeof(uint32_t);
         buffer->stream=malloc(buffer->size);
-        memcpy(buffer,&(args->pid),OPCPU_INTERRUPT_PROC);
+        memcpy(buffer,&(args->pid),sizeof(uint32_t));
+        empaquetar(buffer,args->cpu->socket,OPCPU_INTERRUPT_PROC);
     } 
     free(args);
     return NULL;
