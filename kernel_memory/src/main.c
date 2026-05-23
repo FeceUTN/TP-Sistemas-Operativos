@@ -1,13 +1,14 @@
 #include "headers/main.h"
+#include "headers/conexiones.h"
 
 void inicializarRecursosKMemory(char* ruta_config);
 
-int main(int argc, char* argv[]) {
+t_log* logger = NULL;
+t_config* config = NULL;
+long puerto_escucha = 0;
+t_dictionary* tabla_procesos = NULL;
 
-    t_log* logger = NULL;
-    t_config* config = NULL;
-    long puerto_escucha = 0;
-    t_dictionary* tabla_procesos = NULL;
+int main(int argc, char* argv[]) {
 
     if(argc<2){ 
         printf("Error al iniciar Kernel Memory, falta de argumentos\n");
@@ -17,9 +18,7 @@ int main(int argc, char* argv[]) {
     char* ruta_config = argv[1];
     inicializarRecursosKMemory(ruta_config);
     int server_fd = crearServer();
-    int cliente_fd = conectarCliente(server_fd);
-
-    printf("Cliente de socket: %d", cliente_fd);
+    manejoServer(server_fd);
     return 0;
 }
 

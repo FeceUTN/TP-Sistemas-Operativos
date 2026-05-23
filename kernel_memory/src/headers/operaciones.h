@@ -6,7 +6,6 @@
 #include <stddef.h>
 #include "commons/log.h"
 #include "commons/config.h"
-#include <headers/main.h>
 #include "headers/memoria.h"
 #include "utils/headers/serializacion.h"
 
