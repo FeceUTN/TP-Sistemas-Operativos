@@ -8,6 +8,8 @@
 #include "commons/log.h"
 #include "commons/config.h"
 #include <headers/memoria.h>
+#include <headers/main.h>
+#include <headers/operaciones.h>
 #include <utils/headers/conexiones.h>
 #include <utils/headers/serializacion.h>
 #include <utils/headers/cod_ops.h>
@@ -17,5 +19,11 @@ extern t_config* config;
 
 int crearServer();
 int conectarCliente(int server_fd);
+void manejoServer(int server_fd);
+void* atender_cliente_nuevo(void* arg);
+int manejoKScheduler(int cliente_fd);
+int manejoMStick(int cliente_fd);
+int manejoCPU(int cliente_fd);
+int manejoSwap(int cliente_fd);
 
 #endif
