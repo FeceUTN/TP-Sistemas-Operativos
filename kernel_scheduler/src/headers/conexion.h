@@ -22,7 +22,14 @@ typedef enum{
 typedef struct{
     int socket;
     char* nombre;
+    bool ocupada;
+    t_queue* cola_peticiones;
 }t_io;
+
+typedef struct{
+    t_pcb* pcb;
+    int unidades_trabajo
+}t_peticion_io;
 
 typedef struct{
     char* nombre;
