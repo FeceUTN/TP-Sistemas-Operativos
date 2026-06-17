@@ -29,7 +29,15 @@ typedef struct {
     t_contexto* contexto;
 } t_proceso;
 
+typedef struct {
+    int fd;
+    uint32_t tamanio;
+    uint32_t base_global;
+} t_memory_stick;
+
+
 extern t_dictionary* tabla_procesos;
+extern t_list* lista_memory_sticks;
 
 int espacioLibre();
 void agregar_proceso(t_proceso* proc);

@@ -7,6 +7,8 @@ t_log* logger = NULL;
 t_config* config = NULL;
 long puerto_escucha = 0;
 t_dictionary* tabla_procesos = NULL;
+t_list* lista_memory_sticks = NULL;
+int fd_KScheduler = -1;
 
 int main(int argc, char* argv[]) {
 
@@ -35,4 +37,5 @@ void inicializarRecursosKMemory(char* ruta_config){
     puerto_escucha=config_get_long_value(config,"PUERTO_ESCUCHA");
 
     tabla_procesos = dictionary_create();
+    lista_memory_sticks = list_create();
 }

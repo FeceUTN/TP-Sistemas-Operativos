@@ -76,7 +76,8 @@ typedef enum {
 
 typedef enum{
     OPKM_INIT_PROC,
-    OPKM_MEM_LIBRE
+    OPKM_MEM_LIBRE,
+    OPKM_MEM_CORRUPTA
 }t_codigoop_kmem;
 
 typedef enum{

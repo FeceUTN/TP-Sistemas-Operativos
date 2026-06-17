@@ -68,9 +68,15 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
         break;
 
     case MSTICK:
+        uint32_t tamanio_stick;
+        leer_de_buffer(paquete->buffer, &tamanio_stick, sizeof(uint32_t));
+        log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio_stick);
+        eliminar_paquete(paquete);
+        manejoMStick(cliente_fd, tamanio_stick);
         break;
     
     case KSCHEDULER:
+        fd_KScheduler = cliente_fd;
         resultado = manejoKScheduler(cliente_fd);
         break;
 
@@ -118,7 +124,41 @@ int manejoKScheduler(int cliente_fd){
     return 0;
 }
 
-int manejoMStick(int cliente_fd){ // CHECK 3
+int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
+    t_memory_stick* stick = malloc(sizeof(t_memory_stick));
+    stick->fd = cliente_fd;
+    stick->tamanio = tamanio_stick;
+    uint32_t base_acumulada = 0;
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* s = list_get(lista_memory_sticks, i);
+        base_acumulada += s->tamanio;
+    }
+    stick->base_global = base_acumulada;
+    list_add(lista_memory_sticks, stick);
+
+    notificar_stick_KScheduler(tamanio_stick);
+
+    int polling = 1;
+    while (polling) {
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+        if (paquete == NULL) {
+            log_error(logger, "ERror: Memory Stick desconectado inesperadamente");
+            for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+                t_memory_stick* stick = list_get(lista_memory_sticks, i);
+                if (stick->fd == cliente_fd) {
+                    list_remove(lista_memory_sticks, i);
+                    free(stick);
+                    break;
+                }
+            }
+            notificar_corrupcion_KScheduler();
+            polling = 0;
+            continue;
+        }
+        eliminar_paquete(paquete);
+    }
+ 
+    close(cliente_fd);
     return 0;
 }
 
@@ -160,4 +200,26 @@ int manejoCPU(int cliente_fd) {
 
 int manejoSwap(int cliente_fd){ // CHECK 3
     return 0;
+}
+
+void notificar_stick_KScheduler(uint32_t tamanio_stick){
+    if (fd_KScheduler< 0){
+        log_error(logger, "Error: No pudo notificarse al scheduler");
+        return;
+    } 
+    int espacio = espacioLibre();
+    t_buffer* buffer = crear_buffer(sizeof(int));
+    agregar_a_buffer(buffer, &espacio, sizeof(int));
+    empaquetar(buffer, fd_KScheduler, OPKM_MEM_LIBRE); //TODO: Coordinar protocolo con lu
+
+}
+
+void notificar_memoria_corrupta(void) {
+    if (fd_KScheduler< 0){
+        log_error(logger, "Error: No pudo notificarse al scheduler");
+        return;
+    } 
+    t_buffer* buffer = crear_buffer(0);
+    empaquetar(buffer, fd_KScheduler, OPKM_MEM_CORRUPTA);
+    log_error(logger, "## Memory Stick desconectado - Memoria corrupta");
 }

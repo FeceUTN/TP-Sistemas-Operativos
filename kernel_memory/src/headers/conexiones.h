@@ -16,14 +16,16 @@
 
 extern t_log* logger;
 extern t_config* config;
+extern int fd_KScheduler;
 
 int crearServer();
 int conectarCliente(int server_fd);
 void manejoServer(int server_fd);
 void* atender_cliente_nuevo(void* arg);
 int manejoKScheduler(int cliente_fd);
-int manejoMStick(int cliente_fd);
+int manejoMStick(int cliente_fd, uint32_t tamanio_stick);
 int manejoCPU(int cliente_fd);
 int manejoSwap(int cliente_fd);
+void notificar_stick_KScheduler(uint32_t tamanio_stick);
 
 #endif
