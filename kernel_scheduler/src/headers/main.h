@@ -23,12 +23,14 @@ int quantum_rr;
 char* desalojo_colas;
 int tiempo_suspension;
 int pid_counter;
+int nivel_cmn;
 
 t_log* logger;
 t_config* config;
 
 t_queue* cola_new;
 t_queue* cola_ready;
+t_queue* colas_multinivel;
 t_list* lista_cpus;
 t_list* lista_ios;
 t_list* lista_blocked;

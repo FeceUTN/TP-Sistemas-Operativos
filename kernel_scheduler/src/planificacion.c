@@ -11,36 +11,6 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     int pid_asign=pid_counter;
     //mutex
 
-    /*
-    t_buffer* buffer = malloc(sizeof(t_buffer));
-    int length_path = strlen(path_proceso)+1;
-    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
-    buffer->stream = malloc(buffer->size);
-
-    int offset = 0;
-    memcpy(buffer->stream+offset, &pid_asign,sizeof(uint32_t));
-    offset+=sizeof(uint32_t);
-    memcpy(buffer->stream + offset, &length_path, sizeof(int));
-    offset+=sizeof(uint32_t);
-    memcpy(buffer->stream + offset, path_proceso, length_path);
-
-    empaquetar(buffer, socket_conexion, OP_INIT_PROC);
-
-    int respuesta;
-    int bytes = recv(buffer, &respuesta, sizeof(int),MSG_WAITALL); 
-
-    if(bytes<0){
-        // log error
-        return;
-    }
-
-    if(respuesta!=ACEPTADO){
-        //log error
-        return;
-    }
-        SE USA PERO NO ACA. LO GUARDO
-    */
-
     t_pcb* pcb = malloc(sizeof(t_pcb));
     pcb->estado=NEW;
     pcb->PID=pid_asign;
@@ -64,17 +34,32 @@ void* planificador_largo(){
     //mutex a cola new
     t_pcb* pcb = queue_pop(cola_new);
     //mutex
+    if (pcb == NULL) continue;
 
     pcb->estado = READY;
 
     //mutex
-    queue_push(cola_ready,pcb);
-    //mutex
+    if (nivel_cmn > 0) {
+        int nivel = pcb->prioridad;
+        if (nivel < 0 || nivel >= nivel_cmn) {
+            log_error(logger, "## (%d) Prioridad %d fuera de rango CMN, descartando", pcb->PID, nivel);
+            //mutex
+            free(pcb->path);
+            free(pcb);
+            continue;   
+        }
+        queue_push(colas_multinivel, pcb);
+        
+        } else {
+            queue_push(cola_ready, pcb);
+            //mutex
+        }
     }
 
-    return NULL;
+    //sem pos a ready
 
-} //listo
+    return NULL;
+} // listo
 
 void* planificador_corto(){
     char* algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
@@ -85,14 +70,14 @@ void* planificador_corto(){
     }else if(strcmp(algoritmo,"RR")==0){
         rr();
     }else if(strcmp(algoritmo,"CMN")==0){
-        //cmn();
+        cmn();
     }else{
         //log error de alg desconocido
     }
     return NULL;
 }
 
-// plani corto_ algoritmos
+// -------------------- PLANI-CORTO-ALG -----------------------
 
 void fifo(){
     while(1){
@@ -144,8 +129,40 @@ void rr(){
     }
 }
 
+void cmn(void) {
+    while (1) {
+        //wait de cpus libres
+ 
+        int nivel = -1;
+        t_pcb* pcb = obtener_proc_mayor_prioridad(&nivel);
+ 
+        if (pcb == NULL) continue;
+ 
+        intentar_desalojo_por_prioridad(nivel);
+ 
+        t_cpu* cpu = elegir_cpu_libre();
+        if (cpu == NULL) {
+            list_add_in_index(colas_multinivel->elements,0,pcb); 
+            continue;
+        }
+ 
+        mandar_proc_a_cpu(pcb, cpu);
+ 
+        char** algoritmo_cmn = config_get_array_value(config, "QUEUES_ALGORITHMS");
+        if (nivel < nivel_cmn && algoritmo_cmn[nivel] != NULL && strcmp(algoritmo_cmn[nivel], "RR") == 0) {
+ 
+            t_args_timer* args = malloc(sizeof(t_args_timer));
+            args->cpu = cpu;
+            args->pid = pcb->PID;
+ 
+            pthread_t hilo_quantum;
+            pthread_create(&hilo_quantum, NULL, correr_quantum, args);
+            pthread_detach(hilo_quantum);
+        }
+    }
+}
 
-
+// --------------- AUXILIARES --------------------------
 
 t_cpu* elegir_cpu_libre(){
     if(lista_cpus == NULL || list_is_empty(lista_cpus)){
@@ -176,8 +193,6 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     buffer->stream = malloc(buffer->size);
     memcpy(buffer->stream, &(pcb->PID),sizeof(uint32_t));
     empaquetar(buffer,cpu->socket,OPCPU_SEND_PROC);
-
-    free(buffer);
 }
 
 void* correr_quantum(void* arg){
@@ -193,3 +208,74 @@ void* correr_quantum(void* arg){
     free(args);
     return NULL;
 }
+
+bool intentar_desalojo_por_prioridad(int prioridad_entrante) {
+    if (desalojo_colas == NULL || strcmp(desalojo_colas, "TRUE") != 0) {
+        return false;
+    }
+
+    t_cpu* cpu_a_desalojar = NULL;
+    int prioridad_mas_baja = prioridad_entrante; 
+ 
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        t_cpu* cpu = list_get(lista_cpus, i);
+        if (cpu->ocupada && cpu->pcb_actual != NULL) {
+            if (cpu->pcb_actual->prioridad > prioridad_mas_baja) {
+                prioridad_mas_baja = cpu->pcb_actual->prioridad;
+                cpu_a_desalojar    = cpu;
+            }
+        }
+    }
+ 
+    if (cpu_a_desalojar == NULL) return false;
+ 
+    t_pcb* desalojado = cpu_a_desalojar->pcb_actual;
+    log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso - %d con prioridad %d", desalojado->PID, desalojado->prioridad, desalojado->PID, prioridad_entrante);
+    t_buffer* buf = crear_buffer(sizeof(uint32_t));
+    agregar_a_buffer(buf, &(desalojado->PID), sizeof(uint32_t));
+    empaquetar(buf, cpu_a_desalojar->socket, OPCPU_INTERRUPT_PROC);
+ 
+    return true;
+}
+
+
+t_pcb* obtener_proc_mayor_prioridad(int* nivel_out) {
+    for (int i = 0; i < nivel_cmn; i++) {
+        if (!queue_is_empty(colas_multinivel)) {
+            *nivel_out = i;
+            return queue_pop(colas_multinivel);
+        }
+    }
+    return NULL;
+}
+
+
+/*
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    int length_path = strlen(path_proceso)+1;
+    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    memcpy(buffer->stream+offset, &pid_asign,sizeof(uint32_t));
+    offset+=sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &length_path, sizeof(int));
+    offset+=sizeof(uint32_t);
+    memcpy(buffer->stream + offset, path_proceso, length_path);
+
+    empaquetar(buffer, socket_conexion, OP_INIT_PROC);
+
+    int respuesta;
+    int bytes = recv(buffer, &respuesta, sizeof(int),MSG_WAITALL); 
+
+    if(bytes<0){
+        // log error
+        return;
+    }
+
+    if(respuesta!=ACEPTADO){
+        //log error
+        return;
+    }
+        SE USA PERO NO ACA. LO GUARDO
+    */
