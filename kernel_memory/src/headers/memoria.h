@@ -35,12 +35,28 @@ typedef struct {
     uint32_t base_global;
 } t_memory_stick;
 
+typedef struct {
+    uint32_t base;
+    uint32_t tamanio;
+} t_hueco;
 
 extern t_dictionary* tabla_procesos;
 extern t_list* lista_memory_sticks;
 
 int espacioLibre();
 void agregar_proceso(t_proceso* proc);
+uint32_t memoria_total_disponible(void);
+
 t_proceso* obtener_proceso(uint32_t pid);
+t_contexto* crear_contexto(void);
+int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio);
+
+t_hueco* seleccionar_hueco(uint32_t tamanio);
+t_hueco* buscar_hueco_best_fit(uint32_t tamanio);
+t_hueco* buscar_hueco_worst_fit(uint32_t tamanio);
+
+int liberar_segmento(uint32_t pid, uint32_t seg_id);
+void liberar_proceso(t_proceso* proc);
+void liberar_contexto(t_contexto* ctx);
 
 #endif

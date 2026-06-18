@@ -1,5 +1,14 @@
 #include "headers/memoria.h"
 
+uint32_t memoria_total_disponible(void) {
+    uint32_t total = 0;
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* stick = list_get(lista_memory_sticks, i);
+        total += stick->tamanio;
+    }
+    return total;
+}
+
 int espacioLibre(){
     int espacioActual = 1024;
     return espacioActual;
@@ -15,4 +24,122 @@ t_proceso* obtener_proceso(uint32_t pid){
     char pid_str[12];
     snprintf(pid_str, sizeof(pid_str), "%u", pid);
     return (t_proceso*) dictionary_get(tabla_procesos, pid_str);
+}
+
+t_contexto* crear_contexto(void) {
+    t_contexto* contexto = malloc(sizeof(t_contexto));
+    contexto->PC = 0;
+    contexto->EAX = 0;
+    contexto->EBX = 0;
+    contexto->ECX = 0;
+    contexto->EDX = 0;
+    contexto->SI = 0;
+    contexto->DI = 0;
+    contexto->AX = 0;
+    contexto->BX = 0;
+    contexto->CX = 0;
+    contexto->DX = 0;
+    contexto->tabla_segmentos = list_create();
+    return contexto;
+}
+
+t_proceso* crear_proceso(uint32_t pid, char* path) {
+    t_proceso* proc = malloc(sizeof(t_proceso));
+    proc->PID = pid;
+ 
+    char* base_path = config_get_string_value(config, "PATH_SCRIPTS");
+    size_t len = strlen(base_path) + strlen(path) + 2;
+    proc->ruta = malloc(len);
+    snprintf(proc->ruta, len, "%s/%s", base_path, path);
+ 
+    proc->instrucciones = NULL;
+    proc->cant_instrucciones = 0;
+    proc->contexto = crear_contexto();
+ 
+    log_info(logger, "## PID: %u - Proceso Creado", pid);
+    return proc;
+}
+
+int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
+    uint32_t seg_max = (uint32_t) config_get_long_value(config, "SEGMENT_MAX_SIZE");
+    if (tamanio > seg_max) {
+        log_error(logger, "Tamaño de segmento %u excede el máximo %u", tamanio, seg_max);
+        return -1;
+    }
+ 
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+ 
+    t_hueco* hueco = seleccionar_hueco(tamanio); //TODO: Algoritmos de seleccion
+ 
+    if (hueco == NULL) { //TODO: Administracion de espacio libre
+        return -1;
+    }
+ 
+    t_segmento* seg = malloc(sizeof(t_segmento));
+    seg->id = seg_id;
+    seg->base = hueco->base;
+    seg->limite = tamanio;
+    free(hueco);
+ 
+    list_add(proc->contexto->tabla_segmentos, seg);
+ 
+    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, seg_id, tamanio);
+    return 0;
+}
+ 
+t_hueco* seleccionar_hueco(uint32_t tamanio) {
+    char* estrategia = config_get_string_value(config, "ALLOCATION_STRATEGY");
+    if (strcmp(estrategia, "BEST") == 0) {
+        return buscar_hueco_best_fit(tamanio);
+    } else if (strcmp(estrategia, "WORST") == 0) {
+        return buscar_hueco_worst_fit(tamanio);
+    } else {
+        log_error(logger, "Error: El algoritmo %s no existe", estrategia);
+        return NULL;
+    }
+}
+
+t_hueco* buscar_hueco_best_fit(uint32_t tamanio){
+    return NULL;
+}
+t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){
+    return NULL;    
+}
+
+int liberar_segmento(uint32_t pid, uint32_t seg_id) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+ 
+    t_list* tabla = proc->contexto->tabla_segmentos;
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* seg = list_get(tabla, i);
+        if (seg->id == seg_id) {
+            list_remove(tabla, i);
+            free(seg);
+            return 0; // Es necesario el manejo de error aca? Medio overkill
+        }
+    }
+    return -1;
+}
+
+void liberar_proceso(t_proceso* proc) {
+    if (proc == NULL) return;
+    if (proc->ruta) free(proc->ruta);
+    if (proc->instrucciones) {
+        for (int i = 0; i < proc->cant_instrucciones; i++) {
+            free(proc->instrucciones[i]);
+        }
+        free(proc->instrucciones);
+    }
+    if (proc->contexto) liberar_contexto(proc->contexto);
+    free(proc);
+}
+
+void liberar_contexto(t_contexto* ctx) {
+    if (ctx == NULL) return;
+    if (ctx->tabla_segmentos != NULL) {
+        list_destroy_and_destroy_elements(ctx->tabla_segmentos, free);
+    }
+    free(ctx);
 }
