@@ -61,16 +61,43 @@ void enviar_instrucciones_proceso(int cliente_fd, t_proceso* proceso, int cod_op
     empaquetar(buffer, cliente_fd, cod_op);
 }
 
-int lectura(uint32_t direccion_logica, size_t size, void* buffer_destino){
-    if (size <= 0) {
-        return -1;
+uint32_t traducir_direccion_logica(t_proceso* proc, uint32_t dir_logica, uint32_t tamanio) {
+    if (proc == NULL || proc->contexto == NULL) return -1;
+ 
+    uint32_t offset = 0;
+    for (int i = 0; i < list_size(proc->contexto->tabla_segmentos); i++) {
+        t_segmento* seg = list_get(proc->contexto->tabla_segmentos, i);
+        if (dir_logica >= offset && dir_logica < offset + seg->limite) {
+            uint32_t offset_en_seg = dir_logica - offset;
+            if (offset_en_seg + tamanio > seg->limite) return -1;
+            return seg->base + offset_en_seg;
+        }
+        offset += seg->limite;
     }
-    return 0;
+    return -1;
 }
 
-int escritura(uint32_t direccion_logica, size_t size, void* buffer_origen){
-    if (size <= 0) {
-        return -1;
-    }
-    return 0;
+int lectura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_destino) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+ 
+    uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
+    if (dir_fisica == UINT32_MAX) return -1;
+ 
+    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
+ 
+    return leer_de_sticks(dir_fisica, size, buffer_destino); //TODO: Funciones leer/escribir de sticks
+
+}
+
+int escritura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_origen) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+ 
+    uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
+    if (dir_fisica == UINT32_MAX) return -1;
+ 
+    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
+ 
+    return escribir_en_sticks(dir_fisica, size, buffer_origen);
 }

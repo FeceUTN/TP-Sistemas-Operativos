@@ -174,17 +174,47 @@ int manejoCPU(int cliente_fd) {
         }
         
         switch (paquete->codigo_operacion){
-            case OPCPU_READ:
+            case OP_MEMORY_READ:
                 respuesta = lectura(0, 0, NULL);
                 break;
             case OPCPU_WRITE:
                 respuesta = escritura(0, 0, NULL);
                 break;
-            case OPCPU_INSTRUCCIONES:
+            case OP_MEMORY_WRITE:
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
                 t_proceso* proc = obtener_proceso(pid);
                 enviar_instrucciones_proceso(cliente_fd, proc, paquete->codigo_operacion);
                 continue;
+            case OP_CONTEXT_REQUEST:
+                uint32_t pid;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                t_proceso* proc = obtener_proceso(pid);
+                if (proc != NULL) {
+                    enviar_contexto_proceso(cliente_fd, proc);
+                } else {
+                    int err = -1;
+                    t_buffer* msg = crear_buffer(sizeof(int));
+                    agregar_a_buffer(msg, &err, sizeof(int));
+                    empaquetar(msg, cliente_fd, OP_CONTEXT_REQUEST);
+                }
+                break;
+            case OP_CONTEXT_UPDATE:
+                uint32_t pid;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                t_proceso* proc = obtener_proceso(pid);
+                if (proc != NULL) {
+                    //TODO: Protocolo de contexto
+                    int ok = 0;
+                    t_buffer* msg = crear_buffer(sizeof(int));
+                    agregar_a_buffer(msg, &ok, sizeof(int));
+                    empaquetar(msg, cliente_fd, OP_CONTEXT_UPDATE);
+                } else {
+                    int err = -1;
+                    t_buffer* msg = crear_buffer(sizeof(int));
+                    agregar_a_buffer(msg, &err, sizeof(int));
+                    empaquetar(msg, cliente_fd, OP_CONTEXT_UPDATE);
+                }
+                break;
             default:
                 log_error(logger, "Operacion desconocida");
                 respuesta = -1;
@@ -211,7 +241,6 @@ void notificar_stick_KScheduler(uint32_t tamanio_stick){
     t_buffer* buffer = crear_buffer(sizeof(int));
     agregar_a_buffer(buffer, &espacio, sizeof(int));
     empaquetar(buffer, fd_KScheduler, OPKM_MEM_LIBRE); //TODO: Coordinar protocolo con lu
-
 }
 
 void notificar_memoria_corrupta(void) {

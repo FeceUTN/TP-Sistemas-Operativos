@@ -47,4 +47,7 @@ uint8_t buffer_leer_uint8(t_buffer* buffer);
 uint32_t buffer_leer_uint32(t_buffer* buffer);
 char* buffer_leer_string(t_buffer* buffer);
 
+t_buffer* serializar_contexto(contexto_ejecucion_t* ctx);
+void deserializar_contexto(t_buffer* buffer, contexto_ejecucion_t* ctx);
+
 #endif
