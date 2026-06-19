@@ -61,6 +61,84 @@ void enviar_instrucciones_proceso(int cliente_fd, t_proceso* proceso, int cod_op
     empaquetar(buffer, cliente_fd, cod_op);
 }
 
+void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso) {
+    t_contexto* ctx = proceso->contexto;
+ 
+    uint32_t num_segs = list_size(ctx->tabla_segmentos);
+    uint32_t tamanio = sizeof(uint32_t)
+                     + sizeof(uint32_t)
+                     + sizeof(uint8_t) * 4
+                     + sizeof(uint32_t) * 4
+                     + sizeof(uint32_t) * 2
+                     + sizeof(uint32_t)
+                     + num_segs * (sizeof(uint32_t) * 3);
+ 
+    t_buffer* buf = crear_buffer(tamanio);
+ 
+    agregar_a_buffer(buf, &proceso->PID, sizeof(uint32_t));
+    agregar_a_buffer(buf, &ctx->PC, sizeof(uint32_t));
+ 
+    agregar_a_buffer(buf, &ctx->AX, sizeof(uint8_t));
+    agregar_a_buffer(buf, &ctx->BX, sizeof(uint8_t));
+    agregar_a_buffer(buf, &ctx->CX, sizeof(uint8_t));
+    agregar_a_buffer(buf, &ctx->DX, sizeof(uint8_t));
+ 
+    agregar_a_buffer(buf, &ctx->EAX, sizeof(uint32_t));
+    agregar_a_buffer(buf, &ctx->EBX, sizeof(uint32_t));
+    agregar_a_buffer(buf, &ctx->ECX, sizeof(uint32_t));
+    agregar_a_buffer(buf, &ctx->EDX, sizeof(uint32_t));
+ 
+    agregar_a_buffer(buf, &ctx->SI, sizeof(uint32_t));
+    agregar_a_buffer(buf, &ctx->DI, sizeof(uint32_t));
+ 
+    agregar_a_buffer(buf, &num_segs, sizeof(uint32_t));
+    for (uint32_t i = 0; i < num_segs; i++) { //TODO: Verificar si deberia enviarse la tabla de segmentos a cpu
+        t_segmento* seg = list_get(ctx->tabla_segmentos, i);
+        agregar_a_buffer(buf, &seg->id, sizeof(uint32_t));
+        agregar_a_buffer(buf, &seg->base, sizeof(uint32_t));
+        agregar_a_buffer(buf, &seg->limite, sizeof(uint32_t));
+    }
+ 
+    empaquetar(buf, cliente_fd, OPCPU_CONTEXTO);
+}
+ 
+void actualizar_contexto_proceso(t_proceso* proceso, void* datos_contexto) {
+    t_contexto* ctx = proceso->contexto;
+    uint8_t* ptr = (uint8_t*) datos_contexto;
+    uint32_t pid_recibido;
+ 
+    memcpy(&pid_recibido, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+    memcpy(&ctx->PC, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+ 
+    memcpy(&ctx->AX, ptr, sizeof(uint8_t)); ptr += sizeof(uint8_t);
+    memcpy(&ctx->BX, ptr, sizeof(uint8_t)); ptr += sizeof(uint8_t);
+    memcpy(&ctx->CX, ptr, sizeof(uint8_t)); ptr += sizeof(uint8_t);
+    memcpy(&ctx->DX, ptr, sizeof(uint8_t)); ptr += sizeof(uint8_t);
+ 
+    memcpy(&ctx->EAX, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+    memcpy(&ctx->EBX, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+    memcpy(&ctx->ECX, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+    memcpy(&ctx->EDX, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+ 
+    memcpy(&ctx->SI, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+    memcpy(&ctx->DI, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+ 
+    uint32_t num_segs;
+    memcpy(&num_segs, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+ 
+    list_destroy_and_destroy_elements(ctx->tabla_segmentos, free);
+    ctx->tabla_segmentos = list_create();
+ 
+    for (uint32_t i = 0; i < num_segs; i++) {
+        t_segmento* seg = malloc(sizeof(t_segmento));
+        memcpy(&seg->id, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+        memcpy(&seg->base, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+        memcpy(&seg->limite, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
+        list_add(ctx->tabla_segmentos, seg);
+    }
+}
+
+
 uint32_t traducir_direccion_logica(t_proceso* proc, uint32_t dir_logica, uint32_t tamanio) {
     if (proc == NULL || proc->contexto == NULL) return -1;
  

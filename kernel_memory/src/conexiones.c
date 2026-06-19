@@ -175,12 +175,40 @@ int manejoCPU(int cliente_fd) {
         
         switch (paquete->codigo_operacion){
             case OP_MEMORY_READ:
-                respuesta = lectura(0, 0, NULL);
+                uint32_t pid, dir_logica;
+                uint32_t tamanio;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_logica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &tamanio, sizeof(uint32_t));
+ 
+                void* datos = malloc(tamanio);
+                int respuesta = lectura(pid, dir_logica, tamanio, datos);
+ 
+                t_buffer* msg = crear_buffer(sizeof(int) + (respuesta == 0 ? tamanio : 0));
+                agregar_a_buffer(msg, &respuesta, sizeof(int));
+                if (respuesta == 0) {
+                    agregar_a_buffer(msg, datos, tamanio);
+                }
+                free(datos);
+                empaquetar(msg, cliente_fd, OPCPU_READ);
                 break;
             case OPCPU_WRITE:
-                respuesta = escritura(0, 0, NULL);
+                uint32_t pid, dir_logica, tamanio;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_logica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &tamanio, sizeof(uint32_t));
+ 
+                void* datos = malloc(tamanio);
+                leer_de_buffer(paquete->buffer, datos, tamanio);
+ 
+                int respuesta = escritura(pid, dir_logica, tamanio, datos);
+                free(datos);
+ 
+                t_buffer* msg = crear_buffer(sizeof(int));
+                agregar_a_buffer(msg, &respuesta, sizeof(int));
+                empaquetar(msg, cliente_fd, OPCPU_WRITE);
                 break;
-            case OP_MEMORY_WRITE:
+            case OP_FETCH_INSTRUCCION:
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
                 t_proceso* proc = obtener_proceso(pid);
                 enviar_instrucciones_proceso(cliente_fd, proc, paquete->codigo_operacion);
@@ -199,11 +227,16 @@ int manejoCPU(int cliente_fd) {
                 }
                 break;
             case OP_CONTEXT_UPDATE:
-                uint32_t pid;
+                                uint32_t pid;
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
                 t_proceso* proc = obtener_proceso(pid);
                 if (proc != NULL) {
-                    //TODO: Protocolo de contexto
+                    uint32_t tamanio_ctx = paquete->buffer->size - sizeof(uint32_t);
+                    void* datos_ctx = malloc(tamanio_ctx);
+                    leer_de_buffer(paquete->buffer, datos_ctx, tamanio_ctx);
+                    actualizar_contexto_proceso(proc, datos_ctx);
+                    free(datos_ctx);
+ 
                     int ok = 0;
                     t_buffer* msg = crear_buffer(sizeof(int));
                     agregar_a_buffer(msg, &ok, sizeof(int));
