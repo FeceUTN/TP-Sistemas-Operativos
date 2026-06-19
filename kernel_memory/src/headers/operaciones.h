@@ -8,6 +8,7 @@
 #include "commons/config.h"
 #include "headers/memoria.h"
 #include "utils/headers/serializacion.h"
+#include <utils/headers/cod_ops.h>
 
 extern t_log* logger;
 extern t_config* config;
@@ -17,5 +18,7 @@ char* obtenerInstruccion(t_proceso* proc);
 int lectura(uint32_t direccion_logica, size_t size, void* buffer_destino);
 int escritura(uint32_t direccion_logica, size_t size, void* buffer_origen);
 void enviar_instrucciones_proceso(int cliente_fd, t_proceso* proceso, int cod_op);
+int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino);
+int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen);
 
 #endif

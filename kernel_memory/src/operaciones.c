@@ -101,3 +101,84 @@ int escritura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer
  
     return escribir_en_sticks(dir_fisica, size, buffer_origen);
 }
+
+/*Retorna el stick que contiene dir y pone en *offset_local el desplazamiento dentro de ese stick.
+Retorna NULL si ninguno la contiene.*/
+static t_memory_stick* stick_para_dir(uint32_t dir, uint32_t* offset_local) {
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_memory_stick* s = list_get(lista_memory_sticks, i);
+        if (dir >= s->base_global && dir < s->base_global + s->tamanio) {
+            *offset_local = dir - s->base_global;
+            return s;
+        }
+    }
+    return NULL;
+}
+
+int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino) {
+    if (size == 0 || buffer_destino == NULL) return -1;
+ 
+    size_t restante = size;
+    size_t leido = 0;
+ 
+    while (restante > 0) {
+        uint32_t offset_local;
+        t_memory_stick* stick = stick_para_dir(dir_fisica + (uint32_t)leido, &offset_local);
+        if (stick == NULL) {
+            log_error(logger, "Dirección física %u fuera de rango", dir_fisica + (uint32_t)leido);
+            return -1;
+        }
+ 
+        uint32_t disponible = stick->tamanio - offset_local;
+        uint32_t a_leer = (restante < disponible) ? (uint32_t)restante : disponible;
+ 
+        t_buffer* req = crear_buffer(sizeof(uint32_t) * 2);
+        agregar_a_buffer(req, &offset_local, sizeof(uint32_t));
+        agregar_a_buffer(req, &a_leer, sizeof(uint32_t));
+        empaquetar(req, stick->fd, OPCPU_READ);
+ 
+        t_paquete* resp = recibir_paquete(stick->fd);
+        if (resp == NULL) return -1;
+ 
+        memcpy((char*)buffer_destino + leido, resp->buffer->stream, a_leer);
+        eliminar_paquete(resp);
+ 
+        leido += a_leer;
+        restante -= a_leer;
+    }
+    return 0;
+}
+
+int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen) {
+    if (size == 0 || buffer_origen == NULL) return -1;
+ 
+    size_t restante = size;
+    size_t escrito = 0;
+ 
+    while (restante > 0) {
+        uint32_t offset_local;
+        t_memory_stick* stick = stick_para_dir(dir_fisica + (uint32_t)escrito, &offset_local);
+        if (stick == NULL) {
+            log_error(logger, "Dirección física %u fuera de rango", dir_fisica + (uint32_t)escrito);
+            return -1;
+        }
+ 
+        uint32_t disponible  = stick->tamanio - offset_local;
+        uint32_t a_escribir  = (restante < disponible) ? (uint32_t)restante : disponible;
+ 
+        uint32_t payload = sizeof(uint32_t) * 2 + a_escribir;
+        t_buffer* req    = crear_buffer(payload);
+        agregar_a_buffer(req, &offset_local, sizeof(uint32_t));
+        agregar_a_buffer(req, &a_escribir,   sizeof(uint32_t));
+        agregar_a_buffer(req, (char*)buffer_origen + escrito, a_escribir);
+        empaquetar(req, stick->fd, OPCPU_WRITE);
+ 
+        t_paquete* resp = recibir_paquete(stick->fd);
+        if (resp == NULL) return -1;
+        eliminar_paquete(resp);
+ 
+        escrito  += a_escribir;
+        restante -= a_escribir;
+    }
+    return 0;
+}

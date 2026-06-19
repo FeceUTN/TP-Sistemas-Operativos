@@ -142,7 +142,7 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
     while (polling) {
         t_paquete* paquete = recibir_paquete(cliente_fd);
         if (paquete == NULL) {
-            log_error(logger, "ERror: Memory Stick desconectado inesperadamente");
+            log_error(logger, "Error: Memory Stick desconectado inesperadamente");
             for (int i = 0; i < list_size(lista_memory_sticks); i++) {
                 t_memory_stick* stick = list_get(lista_memory_sticks, i);
                 if (stick->fd == cliente_fd) {
