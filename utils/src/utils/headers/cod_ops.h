@@ -86,7 +86,10 @@ typedef enum{
     OPCPU_READ,
     OPCPU_WRITE,
     OPCPU_INSTRUCCION,
-    OPCPU_INSTRUCCIONES
+    OPCPU_INSTRUCCIONES,
+    OPKM_COMPACTAR,          //KMemory -> KScheduler: iniciar compactación (desalojar CPUs)
+    OPKM_COMPACTAR_OK,       //KScheduler -> KMemory: CPUs desalojadas, puede compactar
+    OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
 }t_codigoop_cpu;
 
 typedef enum{

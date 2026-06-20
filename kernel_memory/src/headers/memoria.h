@@ -57,7 +57,7 @@ t_list* obtener_huecos_libres();
 t_hueco* seleccionar_hueco(uint32_t tamanio);
 t_hueco* buscar_hueco_best_fit(uint32_t tamanio);
 t_hueco* buscar_hueco_worst_fit(uint32_t tamanio);
-void compactar();
+void compactar_memoria(void);
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id);
 void liberar_proceso(t_proceso* proc);
