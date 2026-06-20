@@ -1,6 +1,6 @@
 #include "headers/memoria.h"
 
-uint32_t memoria_total_disponible(void) {
+uint32_t memoria_total_disponible() {
     uint32_t total = 0;
     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
         t_memory_stick* stick = list_get(lista_memory_sticks, i);
@@ -10,8 +10,16 @@ uint32_t memoria_total_disponible(void) {
 }
 
 int espacioLibre(){
-    int espacioActual = 1024;
-    return espacioActual;
+    uint32_t total = memoria_total_disponible();
+    t_list* huecos = obtener_huecos_libres();
+    int libre = 0;
+    for (int i = 0; i < list_size(huecos); i++) {
+        t_hueco* h = list_get(huecos, i);
+        libre += h->tamanio;
+        free(h);
+    }
+    list_destroy(huecos);
+    return libre;
 }
 
 void agregar_proceso(t_proceso* proc) {
@@ -26,7 +34,7 @@ t_proceso* obtener_proceso(uint32_t pid){
     return (t_proceso*) dictionary_get(tabla_procesos, pid_str);
 }
 
-t_contexto* crear_contexto(void) {
+t_contexto* crear_contexto() {
     t_contexto* contexto = malloc(sizeof(t_contexto));
     contexto->PC = 0;
     contexto->EAX = 0;
@@ -70,10 +78,18 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
     t_proceso* proc = obtener_proceso(pid);
     if (proc == NULL) return -1;
  
-    t_hueco* hueco = seleccionar_hueco(tamanio); //TODO: Algoritmos de seleccion
+    t_hueco* hueco = seleccionar_hueco(tamanio);
  
-    if (hueco == NULL) { //TODO: Administracion de espacio libre
-        return -1;
+    if (hueco == NULL) {
+        if (hay_espacio_total(tamanio)) {
+            compactar_memoria();
+            hueco = seleccionar_hueco(tamanio);
+            if (hueco == NULL) {
+                return -1;
+            }
+        } else {
+            return -2;
+        }
     }
  
     t_segmento* seg = malloc(sizeof(t_segmento));
@@ -88,6 +104,62 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
     return 0;
 }
  
+int hay_espacio_total(uint32_t tamanio) {
+    t_list* huecos = obtener_huecos_libres();
+    uint32_t libre = 0;
+    for (int i = 0; i < list_size(huecos); i++) {
+        t_hueco* h = list_get(huecos, i);
+        libre += h->tamanio;
+        free(h);
+    }
+    list_destroy(huecos);
+    return libre >= tamanio;
+}
+
+
+bool ordenar_por_base(void* a, void* b) { //Auxiliar para el dict iterator
+    return ((t_segmento*)a)->base < ((t_segmento*)b)->base;
+}
+
+t_list* obtener_huecos_libres() {
+    t_list* huecos = list_create();
+    uint32_t total = memoria_total_disponible();
+    t_list* segmentos_activos = list_create();
+
+    t_list* procesos = dictionary_elements(tabla_procesos);
+    for (int i = 0; i < list_size(procesos); i++) {
+        t_proceso* proc = (t_proceso*) list_get(procesos, i);
+        if (proc->contexto != NULL) {
+            list_add_all(segmentos_activos, proc->contexto->tabla_segmentos);
+        }
+    }
+    list_destroy(procesos);
+
+    list_sort(segmentos_activos, ordenar_por_base);
+
+    uint32_t cursor = 0;
+    for (int i = 0; i < list_size(segmentos_activos); i++) {
+        t_segmento* seg = list_get(segmentos_activos, i);
+        if (seg->base > cursor) {
+            t_hueco* h = malloc(sizeof(t_hueco));
+            h->base = cursor;
+            h->tamanio = seg->base - cursor;
+            list_add(huecos, h);
+        }
+        cursor = seg->base + seg->limite;
+    }
+
+    if (total > cursor) {
+        t_hueco* h = malloc(sizeof(t_hueco));
+        h->base = cursor;
+        h->tamanio = total - cursor;
+        list_add(huecos, h);
+    }
+
+    list_destroy(segmentos_activos);
+    return huecos;
+}
+
 t_hueco* seleccionar_hueco(uint32_t tamanio) {
     char* estrategia = config_get_string_value(config, "ALLOCATION_STRATEGY");
     if (strcmp(estrategia, "BEST") == 0) {
@@ -101,10 +173,53 @@ t_hueco* seleccionar_hueco(uint32_t tamanio) {
 }
 
 t_hueco* buscar_hueco_best_fit(uint32_t tamanio){
-    return NULL;
+    t_list* huecos = obtener_huecos_libres();
+    t_hueco* mejor = NULL;
+    uint32_t menor_dif = UINT32_MAX;
+ 
+    for (int i = 0; i < list_size(huecos); i++) {
+        t_hueco* h = list_get(huecos, i);
+        if (h->tamanio >= tamanio) {
+            uint32_t dif = h->tamanio - tamanio;
+            if (dif < menor_dif) {
+                menor_dif = dif;
+                if (mejor) free(mejor);
+                mejor = malloc(sizeof(t_hueco));
+                mejor->base = h->base;
+                mejor->tamanio = h->tamanio;
+            }
+        }
+        free(h);
+    }
+    list_destroy(huecos);
+    return mejor;
+
 }
-t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){
-    return NULL;    
+t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){ // Repeticion de codigo, ver como abstraer
+    t_list* huecos = obtener_huecos_libres();
+    t_hueco* peor = NULL;
+    uint32_t mayor_dif = 0;
+ 
+    for (int i = 0; i < list_size(huecos); i++) {
+        t_hueco* h = list_get(huecos, i);
+        if (h->tamanio >= tamanio) {
+            uint32_t dif = h->tamanio - tamanio;
+            if (dif >= mayor_dif) {
+                mayor_dif = dif;
+                if (peor) free(peor);
+                peor = malloc(sizeof(t_hueco));
+                peor->base = h->base;
+                peor->tamanio = h->tamanio;
+            }
+        }
+        free(h);
+    }
+    list_destroy(huecos);
+    return peor;
+}
+
+void compactar(){
+
 }
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id) {

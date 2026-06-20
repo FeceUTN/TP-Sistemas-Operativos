@@ -45,15 +45,19 @@ extern t_list* lista_memory_sticks;
 
 int espacioLibre();
 void agregar_proceso(t_proceso* proc);
-uint32_t memoria_total_disponible(void);
+uint32_t memoria_total_disponible();
+int hay_espacio_total(uint32_t tamanio);
 
 t_proceso* obtener_proceso(uint32_t pid);
-t_contexto* crear_contexto(void);
+t_contexto* crear_contexto();
 int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio);
 
+bool ordenar_por_base(void* a, void* b);
+t_list* obtener_huecos_libres();
 t_hueco* seleccionar_hueco(uint32_t tamanio);
 t_hueco* buscar_hueco_best_fit(uint32_t tamanio);
 t_hueco* buscar_hueco_worst_fit(uint32_t tamanio);
+void compactar();
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id);
 void liberar_proceso(t_proceso* proc);
