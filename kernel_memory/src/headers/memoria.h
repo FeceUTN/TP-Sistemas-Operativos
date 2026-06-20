@@ -39,9 +39,26 @@ typedef struct {
     uint32_t base;
     uint32_t tamanio;
 } t_hueco;
+typedef struct {
+    int fd;
+    uint32_t tamanio_bloque;
+    uint32_t tamanio_total;
+    uint32_t cant_bloques;
+    uint8_t* bitmap_bloques;
+    uint32_t proximo_bloque_libre;
+} t_swap;
+ 
+typedef struct {
+    uint32_t seg_id;
+    uint32_t* bloques;
+    uint32_t cant_bloques;
+    uint32_t tamanio;
+} t_seg_swap_info;
+
 
 extern t_dictionary* tabla_procesos;
 extern t_list* lista_memory_sticks;
+extern t_swap* swap_info;
 
 int espacioLibre();
 void agregar_proceso(t_proceso* proc);
@@ -57,7 +74,12 @@ t_list* obtener_huecos_libres();
 t_hueco* seleccionar_hueco(uint32_t tamanio);
 t_hueco* buscar_hueco_best_fit(uint32_t tamanio);
 t_hueco* buscar_hueco_worst_fit(uint32_t tamanio);
+
 void compactar();
+int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
+int escribir_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
+int asignar_un_bloque_swap();
+void liberar_bloques_swap(uint32_t* bloques, uint32_t cant_bloques);
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id);
 void liberar_proceso(t_proceso* proc);

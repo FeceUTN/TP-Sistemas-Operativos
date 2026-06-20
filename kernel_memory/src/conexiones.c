@@ -81,6 +81,20 @@ void* atender_cliente_nuevo(void* arg){ //TODO: Atender diferentes modulos
         break;
 
     case SWAP:
+        uint32_t tamanio_bloque;
+        uint32_t tamanio_total_swap;
+        leer_de_buffer(paquete->buffer, &tamanio_bloque, sizeof(uint32_t));
+        leer_de_buffer(paquete->buffer, &tamanio_total_swap, sizeof(uint32_t));
+        eliminar_paquete(paquete);
+
+        swap_info = malloc(sizeof(t_swap));
+        swap_info->fd = cliente_fd;
+        swap_info->tamanio_bloque = tamanio_bloque;
+        swap_info->tamanio_total = tamanio_total_swap;
+        swap_info->cant_bloques = tamanio_total_swap / tamanio_bloque;
+        swap_info->bitmap_bloques = calloc(swap_info->cant_bloques, 1);
+
+        manejoSwap(cliente_fd);
         break;
     
     default:
@@ -261,7 +275,21 @@ int manejoCPU(int cliente_fd) {
     return 0;
 }
 
-int manejoSwap(int cliente_fd){ // CHECK 3
+int manejoSwap(int cliente_fd){
+    while (1) {
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+        if (paquete == NULL) {
+            log_error(logger, "SWAP desconectado inesperadamente");
+            if (swap_info != NULL) {
+                free(swap_info->bitmap_bloques);
+                free(swap_info);
+                swap_info = NULL;
+            }
+            close(cliente_fd);
+            return -1;
+        }
+        eliminar_paquete(paquete);
+    }
     return 0;
 }
 

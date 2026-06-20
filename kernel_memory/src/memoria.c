@@ -222,6 +222,55 @@ void compactar(){
 
 }
 
+int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer) {
+    if (swap_info == NULL) return -1;
+    t_buffer* req = crear_buffer(sizeof(uint32_t));
+    agregar_a_buffer(req, &num_bloque, sizeof(uint32_t));
+    empaquetar(req, fd_swap, OPSWAP_LEER);
+ 
+    t_paquete* resp = recibir_paquete(fd_swap);
+    if (resp == NULL) return -1;
+    memcpy(buffer, resp->buffer->stream, swap_info->tamanio_bloque);
+    eliminar_paquete(resp);
+    return 0;
+}
+ 
+int escribir_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer) {
+    if (swap_info == NULL) return -1;
+    t_buffer* req = crear_buffer(sizeof(uint32_t) + swap_info->tamanio_bloque);
+    agregar_a_buffer(req, &num_bloque, sizeof(uint32_t));
+    agregar_a_buffer(req, buffer, swap_info->tamanio_bloque);
+    empaquetar(req, fd_swap, OPSWAP_ESCRIBIR);
+ 
+    t_paquete* resp = recibir_paquete(fd_swap);
+    if (resp == NULL) return -1;
+    eliminar_paquete(resp);
+    return 0;
+}
+ 
+int asignar_un_bloque_swap() {
+    if (swap_info == NULL) return -1;
+ 
+    for (uint32_t i = 0; i < swap_info->cant_bloques; i++) {
+        uint32_t idx = (swap_info->proximo_bloque_libre + i) % swap_info->cant_bloques;
+        if (!swap_info->bitmap_bloques[idx]) {
+            swap_info->bitmap_bloques[idx] = 1;
+            swap_info->proximo_bloque_libre = (idx + 1) % swap_info->cant_bloques;
+            return (int) idx;
+        }
+    }
+    return -1;
+}
+ 
+void liberar_bloques_swap(uint32_t* bloques, uint32_t cant_bloques) {
+    if (swap_info == NULL) return;
+    for (uint32_t i = 0; i < cant_bloques; i++) {
+        if (bloques[i] < swap_info->cant_bloques) {
+            swap_info->bitmap_bloques[bloques[i]] = 0;
+        }
+    }
+}
+
 int liberar_segmento(uint32_t pid, uint32_t seg_id) {
     t_proceso* proc = obtener_proceso(pid);
     if (proc == NULL) return -1;
