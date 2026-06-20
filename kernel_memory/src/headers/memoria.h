@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "headers/main.h"
+#include "utils/headers/cod_ops.h"
+#include "utils/headers/serializacion.h"
 #include "commons/collections/list.h"
 #include "commons/collections/dictionary.h"
 
@@ -80,6 +82,10 @@ int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
 int escribir_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
 int asignar_un_bloque_swap();
 void liberar_bloques_swap(uint32_t* bloques, uint32_t cant_bloques);
+
+int suspender_proceso(uint32_t pid);
+int dessuspender_proceso(uint32_t pid);
+int finalizar_proceso(uint32_t pid);
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id);
 void liberar_proceso(t_proceso* proc);

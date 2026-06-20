@@ -102,4 +102,9 @@ typedef enum{
     DENEGADO
 }t_cod_respuesta;
 
+typedef enum{
+    OPSWAP_READ,
+    OPSWAP_WRITE
+}op_swap;
+
 #endif

@@ -10,7 +10,6 @@ uint32_t memoria_total_disponible() {
 }
 
 int espacioLibre(){
-    uint32_t total = memoria_total_disponible();
     t_list* huecos = obtener_huecos_libres();
     int libre = 0;
     for (int i = 0; i < list_size(huecos); i++) {
@@ -84,9 +83,9 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
         if (hay_espacio_total(tamanio)) {
             if (solicitar_compactacion_KScheduler() != 0) return -1;
             compactar_memoria();
-            notificar_fin_compactacion_KScheduler();
+            int res = notificar_fin_compactacion_KScheduler();
             hueco = seleccionar_hueco(tamanio);
-            if (hueco == NULL) {
+            if (hueco == NULL || res < 0) {
                 return -1;
             }
         } else {
@@ -284,7 +283,7 @@ void compactar_memoria(void){
 
     long delay_ms = config_get_long_value(config, "COMPACTION_DELAY");
     if (delay_ms > 0)
-        usleep((useconds_t)delay_ms * 1000);
+        usleep((unsigned int)delay_ms * 1000);
 
     log_info(logger, "## Fin de compactacion.");
 }
@@ -293,7 +292,7 @@ int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer) {
     if (swap_info == NULL) return -1;
     t_buffer* req = crear_buffer(sizeof(uint32_t));
     agregar_a_buffer(req, &num_bloque, sizeof(uint32_t));
-    empaquetar(req, fd_swap, OPSWAP_LEER);
+    empaquetar(req, fd_swap, OPSWAP_READ);
  
     t_paquete* resp = recibir_paquete(fd_swap);
     if (resp == NULL) return -1;
@@ -307,7 +306,7 @@ int escribir_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer) {
     t_buffer* req = crear_buffer(sizeof(uint32_t) + swap_info->tamanio_bloque);
     agregar_a_buffer(req, &num_bloque, sizeof(uint32_t));
     agregar_a_buffer(req, buffer, swap_info->tamanio_bloque);
-    empaquetar(req, fd_swap, OPSWAP_ESCRIBIR);
+    empaquetar(req, fd_swap, OPSWAP_WRITE);
  
     t_paquete* resp = recibir_paquete(fd_swap);
     if (resp == NULL) return -1;
@@ -328,7 +327,162 @@ int asignar_un_bloque_swap() {
     }
     return -1;
 }
+
+int suspender_proceso(uint32_t pid) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL || swap_info == NULL) return -1;
  
+    t_list* tabla = proc->contexto->tabla_segmentos;
+ 
+    t_dictionary* swap_segs = dictionary_create();
+ 
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* seg = list_get(tabla, i);
+        uint32_t tam = seg->limite;
+        uint32_t cant_bloques = (tam + swap_info->tamanio_bloque - 1) / swap_info->tamanio_bloque;
+ 
+        t_seg_swap_info* info = malloc(sizeof(t_seg_swap_info));
+        info->seg_id = seg->id;
+        info->cant_bloques = cant_bloques;
+        info->tamanio = tam;
+        info->bloques = malloc(sizeof(uint32_t) * cant_bloques);
+ 
+        void* buffer = malloc(tam);
+        leer_de_sticks(seg->base, tam, buffer);
+ 
+        uint32_t bytes_restantes = tam;
+        for (uint32_t b = 0; b < cant_bloques; b++) {
+            int bloque_num = asignar_un_bloque_swap();
+            if (bloque_num < 0) {
+                free(buffer);
+                free(info->bloques);
+                free(info);
+                return -1;
+            }
+            info->bloques[b] = (uint32_t) bloque_num;
+ 
+            uint32_t bytes_en_bloque = bytes_restantes > swap_info->tamanio_bloque
+                ? swap_info->tamanio_bloque : bytes_restantes;
+ 
+            void* bloque_buf = calloc(swap_info->tamanio_bloque, 1);
+            memcpy(bloque_buf, (uint8_t*)buffer + b * swap_info->tamanio_bloque, bytes_en_bloque);
+            escribir_bloque_swap(swap_info->fd, info->bloques[b], bloque_buf);
+            free(bloque_buf);
+ 
+            bytes_restantes -= bytes_en_bloque;
+        }
+ 
+        free(buffer);
+ 
+        char key[16];
+        snprintf(key, sizeof(key), "%u", seg->id);
+        dictionary_put(swap_segs, key, info);
+    }
+ 
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* seg = list_get(tabla, i);
+        seg->base = 0;
+        seg->limite = 0;
+    }
+ 
+    char pid_str[12];
+    snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
+    dictionary_put(tabla_procesos, pid_str, swap_segs);
+ 
+    return 0;
+}
+ 
+int dessuspender_proceso(uint32_t pid) {
+    char pid_str[12];
+    snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
+
+    t_dictionary* swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_str);
+    if (swap_segs == NULL) {
+        return -1;
+    }
+ 
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) {
+        return -1;
+    }
+ 
+    t_list* tabla = proc->contexto->tabla_segmentos;
+ 
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* seg = list_get(tabla, i);
+        char key[16];
+        snprintf(key, sizeof(key), "%u", seg->id);
+ 
+        t_seg_swap_info* info = (t_seg_swap_info*) dictionary_get(swap_segs, key);
+        if (info == NULL) continue;
+ 
+        t_hueco* hueco = seleccionar_hueco(info->tamanio);
+        if (hueco == NULL) {
+            return -1;
+        }
+ 
+        seg->base = hueco->base;
+        seg->limite = info->tamanio;
+        free(hueco);
+ 
+        void* buffer = malloc(info->tamanio);
+        uint32_t bytes_restantes = info->tamanio;
+ 
+        for (uint32_t b = 0; b < info->cant_bloques; b++) {
+            void* bloque_buf = malloc(swap_info->tamanio_bloque);
+            leer_bloque_swap(swap_info->fd, info->bloques[b], bloque_buf);
+ 
+            uint32_t bytes_en_bloque = bytes_restantes > swap_info->tamanio_bloque
+                ? swap_info->tamanio_bloque : bytes_restantes;
+            memcpy((uint8_t*)buffer + b * swap_info->tamanio_bloque, bloque_buf, bytes_en_bloque);
+            free(bloque_buf);
+            bytes_restantes -= bytes_en_bloque;
+        }
+ 
+        escribir_en_sticks(seg->base, info->tamanio, buffer);
+        free(buffer);
+ 
+        liberar_bloques_swap(info->bloques, info->cant_bloques);
+        free(info->bloques);
+        free(info);
+    }
+ 
+    dictionary_remove(tabla_procesos, pid_str);
+    dictionary_destroy(swap_segs);
+
+    return 0;
+}
+
+
+int finalizar_proceso(uint32_t pid) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+
+    char pid_swap_str[20];
+    snprintf(pid_swap_str, sizeof(pid_swap_str), "%u_swap", pid);
+    t_dictionary* swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_swap_str);
+    if (swap_segs != NULL) {
+        void liberar_swap_info(void* value) {
+            t_seg_swap_info* info = (t_seg_swap_info*) value;
+            if (info) {
+                liberar_bloques_swap(info->bloques, info->cant_bloques);
+                free(info->bloques);
+                free(info);
+            }
+        }
+        dictionary_destroy_and_destroy_elements(swap_segs, liberar_swap_info);
+        dictionary_remove(tabla_procesos, pid_swap_str);
+    }
+ 
+    liberar_proceso(proc);
+    char pid_str[12];
+    snprintf(pid_str, sizeof(pid_str), "%u", pid);
+    dictionary_remove(tabla_procesos, pid_str);
+ 
+    return 0;
+}
+
+
 void liberar_bloques_swap(uint32_t* bloques, uint32_t cant_bloques) {
     if (swap_info == NULL) return;
     for (uint32_t i = 0; i < cant_bloques; i++) {

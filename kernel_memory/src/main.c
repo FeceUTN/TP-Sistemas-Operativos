@@ -9,6 +9,7 @@ long puerto_escucha = 0;
 t_dictionary* tabla_procesos = NULL;
 t_list* lista_memory_sticks = NULL;
 int fd_KScheduler = -1;
+t_swap* swap_info = NULL;
 
 int main(int argc, char* argv[]) {
 

@@ -99,7 +99,7 @@ void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso) {
         agregar_a_buffer(buf, &seg->limite, sizeof(uint32_t));
     }
  
-    empaquetar(buf, cliente_fd, OPCPU_CONTEXTO);
+    empaquetar(buf, cliente_fd, OP_CONTEXT_RESPONSE);
 }
  
 void actualizar_contexto_proceso(t_proceso* proceso, void* datos_contexto) {
@@ -164,7 +164,7 @@ int lectura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_d
  
     log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
  
-    return leer_de_sticks(dir_fisica, size, buffer_destino); //TODO: Funciones leer/escribir de sticks
+    return leer_de_sticks(dir_fisica, size, buffer_destino);
 
 }
 
