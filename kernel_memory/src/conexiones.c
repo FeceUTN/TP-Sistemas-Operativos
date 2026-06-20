@@ -313,3 +313,28 @@ void notificar_memoria_corrupta(void) {
     empaquetar(buffer, fd_KScheduler, OPKM_MEM_CORRUPTA);
     log_error(logger, "## Memory Stick desconectado - Memoria corrupta");
 }
+
+/*Envía OPKM_COMPACTAR al KScheduler y espera OPKM_COMPACTAR_OK.
+El KScheduler debe desalojar todas las CPUs antes de responder.*/
+int solicitar_compactacion_KScheduler(void) {
+    if (fd_KScheduler < 0) {
+        log_error(logger, "Error: sin conexión con el Scheduler para compactar");
+        return -1;
+    }
+
+    t_buffer* buf = crear_buffer(0);
+    empaquetar(buf, fd_KScheduler, OPKM_COMPACTAR);
+
+    t_paquete* resp = recibir_paquete(fd_KScheduler);
+    if (resp == NULL) return -1;
+
+    int ok = (resp->codigo_operacion == OPKM_COMPACTAR_OK) ? 0 : -1;
+    eliminar_paquete(resp);
+    return ok;
+}
+
+void notificar_fin_compactacion_KScheduler(void) {
+    if (fd_KScheduler < 0) return;
+    t_buffer* buf = crear_buffer(0);
+    empaquetar(buf, fd_KScheduler, OPKM_FIN_COMPACTACION);
+}

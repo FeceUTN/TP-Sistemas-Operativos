@@ -82,7 +82,9 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
  
     if (hueco == NULL) {
         if (hay_espacio_total(tamanio)) {
+            if (solicitar_compactacion_KScheduler() != 0) return -1;
             compactar_memoria();
+            notificar_fin_compactacion_KScheduler();
             hueco = seleccionar_hueco(tamanio);
             if (hueco == NULL) {
                 return -1;
@@ -218,8 +220,73 @@ t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){ // Repeticion de codigo, ver 
     return peor;
 }
 
-void compactar(){
+//Estructura auxiliar para iterar segmentos con su proceso dueño.
+typedef struct {
+    t_proceso*  proc;
+    t_segmento* seg;
+} t_seg_con_proc;
 
+static bool ordenar_seg_con_proc(void* a, void* b) {
+    return ((t_seg_con_proc*)a)->seg->base < ((t_seg_con_proc*)b)->seg->base;
+}
+
+void compactar_memoria(void){
+    log_info(logger, "## Inicio de compactacion.");
+
+    t_list* todos = list_create(); //Recolecta todos los segmentos activos junto con su proceso dueño.
+
+    t_list* procesos = dictionary_elements(tabla_procesos);
+    for (int i = 0; i < list_size(procesos); i++) {
+        t_proceso* proc = list_get(procesos, i);
+        if (proc->contexto == NULL) continue;
+        for (int j = 0; j < list_size(proc->contexto->tabla_segmentos); j++) {
+            t_seg_con_proc* entry = malloc(sizeof(t_seg_con_proc));
+            entry->proc = proc;
+            entry->seg = list_get(proc->contexto->tabla_segmentos, j);
+            list_add(todos, entry);
+        }
+    }
+    list_destroy(procesos);
+
+    list_sort(todos, ordenar_seg_con_proc);
+
+    uint32_t cursor = 0;
+
+    for (int i = 0; i < list_size(todos); i++) {
+        t_seg_con_proc* entry = list_get(todos, i);
+        t_segmento* seg = entry->seg;
+        if (seg->base != cursor) {
+            void* buffer_datos = malloc(seg->limite);
+            if (leer_de_sticks(seg->base, seg->limite, buffer_datos) != 0) {
+                log_error(logger, "Compactacion: error al leer segmento %u del PID %u (base=%u)", seg->id, entry->proc->PID, seg->base);
+                free(buffer_datos);
+                free(entry);
+                continue;
+            }
+            if (escribir_en_sticks(cursor, seg->limite, buffer_datos) != 0) {
+                log_error(logger, "Compactacion: error al escribir segmento %u del PID %u (dest=%u)", seg->id, entry->proc->PID, cursor);
+                free(buffer_datos);
+                free(entry);
+                continue;
+            }
+
+            free(buffer_datos);
+
+            log_debug(logger, "Compactacion: PID %u seg %u movido de base %u -> %u", entry->proc->PID, seg->id, seg->base, cursor);
+            seg->base = cursor; //Actualiza la base en la tabla de segmentos del proceso.
+        }
+
+        cursor += seg->limite;
+        free(entry);
+    }
+
+    list_destroy(todos);
+
+    long delay_ms = config_get_long_value(config, "COMPACTION_DELAY");
+    if (delay_ms > 0)
+        usleep((useconds_t)delay_ms * 1000);
+
+    log_info(logger, "## Fin de compactacion.");
 }
 
 int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer) {

@@ -75,7 +75,7 @@ t_hueco* seleccionar_hueco(uint32_t tamanio);
 t_hueco* buscar_hueco_best_fit(uint32_t tamanio);
 t_hueco* buscar_hueco_worst_fit(uint32_t tamanio);
 
-void compactar();
+void compactar_memoria(void);
 int leer_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
 int escribir_bloque_swap(int fd_swap, uint32_t num_bloque, void* buffer);
 int asignar_un_bloque_swap();
