@@ -129,7 +129,7 @@ void rr(){
     }
 }
 
-void cmn(void) {
+void cmn(){
     while (1) {
         //wait de cpus libres
  
@@ -209,7 +209,7 @@ void* correr_quantum(void* arg){
     return NULL;
 }
 
-bool intentar_desalojo_por_prioridad(int prioridad_entrante) {
+bool intentar_desalojo_por_prioridad(int prioridad_entrante){
     if (desalojo_colas == NULL || strcmp(desalojo_colas, "TRUE") != 0) {
         return false;
     }
@@ -239,7 +239,7 @@ bool intentar_desalojo_por_prioridad(int prioridad_entrante) {
 }
 
 
-t_pcb* obtener_proc_mayor_prioridad(int* nivel_out) {
+t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
     for (int i = 0; i < nivel_cmn; i++) {
         if (!queue_is_empty(colas_multinivel)) {
             *nivel_out = i;

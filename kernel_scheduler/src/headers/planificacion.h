@@ -34,6 +34,7 @@ typedef struct
     int prioridad;
     char* path;
     Estado estado;
+    int prioridad_original;
 }t_pcb;
 
 typedef struct{
@@ -53,8 +54,11 @@ void* planificador_largo();
 void* planificador_corto();
 void fifo();
 void rr();
+void cmn();
 t_cpu* elegir_cpu_libre();
 void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu);
 void* correr_quantum(void* arg);
+bool intentar_desalojo_por_prioridad(int prioridad_entrante);
+t_pcb* obtener_proc_mayor_prioridad(int* nivel_out);
 
 #endif

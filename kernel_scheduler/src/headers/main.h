@@ -5,6 +5,7 @@
 #include<commons/config.h>
 #include<commons/log.h>
 #include<headers/conexion.h>
+#include<headers/planificacion.h>
 #include<commons/collections/queue.h>
 #include<pthread.h>
 

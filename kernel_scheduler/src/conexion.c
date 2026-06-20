@@ -196,19 +196,23 @@ void manejar_conexion_cpu(int socket_cliente){
                     recurso->instancias--;
 
                     if(recurso->instancias < 0){
-                    int estado_anterior = pcb->estado;
-                    pcb->estado=BLOCKED;
+                        int estado_anterior = pcb->estado;
+                        pcb->estado=BLOCKED;
 
-                    //logs
+                        //logs
 
-                    queue_push(recurso->cola_bloqueados,pcb);
+                        queue_push(recurso->cola_bloqueados,pcb);
 
-                    cpu->pcb_actual=NULL;
-                    cpu->ocupada=false;
-                    //sem a cpu libres
+                        cpu->pcb_actual=NULL;
+                        cpu->ocupada=false;
+                        aplicar_herencia_prioridad(recurso,pcb);
+                        //sem a cpu libres
+
                     }else{
-                            int respuesta = 1;
-                    send(socket_cliente,&respuesta,sizeof(int),0);
+                        recurso->duenio=pcb;
+                        int respuesta = 1;
+                        //log
+                        send(socket_cliente,&respuesta,sizeof(int),0);
                     }
                 }else{
                     //log error
@@ -232,6 +236,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 t_recurso* recurso = buscar_recurso(nombre_recurso);
 
                 if(recurso!=NULL){
+                    restaurar_prioridad(pcb);
                     recurso->instancias++;
 
                     if(recurso->instancias <= 0){
@@ -242,6 +247,7 @@ void manejar_conexion_cpu(int socket_cliente){
                             pcb_desb->estado=READY;
 
                             //log
+                            recurso->duenio=pcb;
 
                             queue_push(cola_ready,pcb_desb);
 
@@ -420,4 +426,22 @@ t_io* buscar_io_por_socket(int socket_buscado){
     return NULL;
 }
 
+void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){
+    t_pcb* pcb_x= recurso->duenio;
+
+    if (pcb_x != NULL && pcb_x->prioridad > pcb_bloqueado->prioridad) {
+        int anterior = pcb_x->prioridad;
+        pcb_x->prioridad = pcb_bloqueado->prioridad;
+        
+        log_info(logger, "## %d Cambio de prioridad: %d %d", pcb_x->PID, anterior, pcb_x->prioridad);
+    }
+}
+
+void restaurar_prioridad(t_pcb* pcb){
+    if (pcb->prioridad != pcb->prioridad_original) {
+        int anterior = pcb->prioridad;
+        pcb->prioridad = pcb->prioridad_original;
+        log_info(logger, "## %d Cambio de prioridad: %d %d", pcb->PID, anterior, pcb->prioridad);
+    }
+}
 

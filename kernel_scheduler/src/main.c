@@ -32,14 +32,13 @@ int main(int argc, char* argv[]) {
         *socket_cliente_puntero= esperar_cliente(server_fd);
         if(*socket_cliente_puntero>0){
             pthread_t hilo_cliente;
-            pthread_create(&hilo_cliente, NULL, atender_cliente,socket_cliente_puntero);
+            pthread_create(&hilo_cliente, NULL,atender_cliente,socket_cliente_puntero);
             pthread_detach(hilo_cliente);
         }else{
             free(socket_cliente_puntero);
         }
     }
     
-
     return 0;
 }
 
@@ -70,9 +69,10 @@ void crear_primer_proceso(char* ruta){
     t_pcb* pcb = malloc(sizeof(t_pcb));
     pid_counter=0;
     pcb->estado=NEW;
-    pcb->path=ruta;
+    pcb->path=string_duplicate(ruta);
     pcb->PID=0;
-    pcb->prioridad; //no se cual es la prioridad
+    pcb->prioridad=0;
+    pcb->prioridad_original=0;
 
     //log
     //mutex

@@ -36,6 +36,7 @@ typedef struct{
     int instancias;
     t_queue* cola_bloqueados;
     pthread_mutex_t mutex_recursos;
+    t_pcb* duenio;
 }t_recurso;
 
 
@@ -50,5 +51,9 @@ int obtener_socket_io(char* nombre_io);
 t_pcb* buscar_pcb_global(int pid);
 t_recurso* buscar_recurso(char* nombre_recurso);
 void mandar_mensaje_liberar_memoria(uint32_t pid);
+t_io* buscar_struct_io(char* nombre_io);
+t_io* buscar_io_por_socket(int socket_buscado);
+void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado); //creo que van en planificacion junto con la estructura de recurso, revisar
+void restaurar_prioridad(t_pcb* pcb);
 
 #endif
