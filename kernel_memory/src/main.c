@@ -38,4 +38,5 @@ void inicializarRecursosKMemory(char* ruta_config){
 
     tabla_procesos = dictionary_create();
     lista_memory_sticks = list_create();
+    swap_info = NULL;
 }
