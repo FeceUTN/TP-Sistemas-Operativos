@@ -77,7 +77,10 @@ typedef enum {
 typedef enum{
     OPKM_INIT_PROC,
     OPKM_MEM_LIBRE,
-    OPKM_MEM_CORRUPTA
+    OPKM_MEM_CORRUPTA,
+    OPKM_COMPACTAR,          //KMemory -> KScheduler: iniciar compactación (desalojar CPUs)
+    OPKM_COMPACTAR_OK,       //KScheduler -> KMemory: CPUs desalojadas, puede compactar
+    OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
 }t_codigoop_kmem;
 
 typedef enum{
@@ -87,9 +90,6 @@ typedef enum{
     OPCPU_WRITE,
     OPCPU_INSTRUCCION,
     OPCPU_INSTRUCCIONES,
-    OPKM_COMPACTAR,          //KMemory -> KScheduler: iniciar compactación (desalojar CPUs)
-    OPKM_COMPACTAR_OK,       //KScheduler -> KMemory: CPUs desalojadas, puede compactar
-    OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
 }t_codigoop_cpu;
 
 typedef enum{
