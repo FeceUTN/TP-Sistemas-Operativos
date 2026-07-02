@@ -59,7 +59,7 @@ static void inicializar_logger_y_config(const char* ruta_config, const char* cpu
     }
 
     log_info(logger, "============================================");
-    log_info(logger, "CPU [%s] iniciando - (sin memoria)", cpu_id);
+    log_info(logger, "CPU [%s] iniciando", cpu_id);
     log_info(logger, "Config: %s", ruta_config);
     log_info(logger, "============================================");
 }

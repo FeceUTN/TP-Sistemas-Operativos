@@ -91,10 +91,18 @@ void ciclo_instruccion(cpu_state_t* cpu, t_log* logger) {
                 break;
 
             case RESULTADO_EXIT:
-                
+
                 cpu_guardar_contexto_interno(cpu, logger);
 
                 dispatch_enviar_exit(cpu->fd_dispatch, &cpu->contexto, logger);
+                continuar = false;
+                break;
+
+            case RESULTADO_SEG_FAULT:
+                cpu_guardar_contexto_interno(cpu, logger);
+
+                dispatch_enviar_desalojo(cpu->fd_dispatch, &cpu->contexto,
+                                        MOTIVO_SEG_FAULT, logger);
                 continuar = false;
                 break;
         }

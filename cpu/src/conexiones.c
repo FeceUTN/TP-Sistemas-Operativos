@@ -1,5 +1,6 @@
 #include "headers/conexiones.h"
 #include <utils/headers/cod_ops.h>
+#include <utils/headers/serializacion.h>
 #include <sys/socket.h>
 
 /**
@@ -69,6 +70,13 @@ int conectar_kernel_memory(t_config* config, t_log* logger) {
         log_error(logger, "No se pudo conectar al Kernel Memory en %s:%ld", ip, puerto);
         return -1;
     }
+
+    /* Identifica esta conexión como CPU ante Kernel Memory (análogo al
+     * handshake HSK_CPU que se hace con el Kernel Scheduler), para que
+     * enrute la conexión hacia manejoCPU(). */
+    t_buffer* handshake = crear_buffer_dinamico();
+    empaquetar(handshake, fd, CPU);
+
     log_info(logger, "Conexión al Kernel Memory en %s:%ld (fd=%d)", ip, puerto, fd);
     return fd;
 }

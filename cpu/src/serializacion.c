@@ -1,5 +1,6 @@
 #include "headers/serializacion.h"
 #include <string.h>
+#include <stdlib.h>
 
 
 t_buffer* serializar_contexto(contexto_ejecucion_t* ctx) {
@@ -21,6 +22,13 @@ t_buffer* serializar_contexto(contexto_ejecucion_t* ctx) {
     buffer_agregar_uint32(buffer, ctx->registros.si);
     buffer_agregar_uint32(buffer, ctx->registros.di);
 
+    buffer_agregar_uint32(buffer, ctx->cant_segmentos);
+    for (uint32_t i = 0; i < ctx->cant_segmentos; i++) {
+        buffer_agregar_uint32(buffer, ctx->segmentos[i].id);
+        buffer_agregar_uint32(buffer, ctx->segmentos[i].base);
+        buffer_agregar_uint32(buffer, ctx->segmentos[i].limite);
+    }
+
     return buffer;
 }
 
@@ -40,4 +48,17 @@ void deserializar_contexto(t_buffer* buffer, contexto_ejecucion_t* ctx) {
 
     ctx->registros.si = buffer_leer_uint32(buffer);
     ctx->registros.di = buffer_leer_uint32(buffer);
+
+    free(ctx->segmentos);
+    ctx->segmentos = NULL;
+
+    ctx->cant_segmentos = buffer_leer_uint32(buffer);
+    if (ctx->cant_segmentos > 0) {
+        ctx->segmentos = malloc(sizeof(cpu_segmento_t) * ctx->cant_segmentos);
+        for (uint32_t i = 0; i < ctx->cant_segmentos; i++) {
+            ctx->segmentos[i].id     = buffer_leer_uint32(buffer);
+            ctx->segmentos[i].base   = buffer_leer_uint32(buffer);
+            ctx->segmentos[i].limite = buffer_leer_uint32(buffer);
+        }
+    }
 }

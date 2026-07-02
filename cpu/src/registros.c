@@ -47,6 +47,7 @@ bool registro_set_valor(cpu_registros_t* regs, const char* nombre, uint32_t valo
 
     if (tamanio == 1) {
         //trunca a 8 bits
+        //Todo revisar aca porque si hay overflow no da error y no nos dariamos cuenta
         *(uint8_t*)ptr = (uint8_t)(valor & 0xFF);
     } else {
         *(uint32_t*)ptr = valor;
