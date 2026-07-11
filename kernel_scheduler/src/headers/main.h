@@ -8,6 +8,7 @@
 #include<headers/planificacion.h>
 #include<commons/collections/queue.h>
 #include<pthread.h>
+#include<semaphore.h>
 
 int server_fd;
 int socket_cliente;
@@ -36,6 +37,24 @@ t_list* lista_cpus;
 t_list* lista_ios;
 t_list* lista_blocked;
 t_list* lista_recursos;
+t_list* lista_susp_block;
+t_list* lista_susp_ready;
+
+pthread_mutex_t mutex_lista_blocked;
+pthread_mutex_t mutex_lista_susp_block;
+pthread_mutex_t mutex_lista_susp_ready;
+pthread_mutex_t mutex_cola_ready;
+pthread_mutex_t mutex_cola_new;
+pthread_mutex_t mutex_pid_counter;
+pthread_mutex_t mutex_lista_cpus;
+
+
+sem_t* sem_eventos_memoria;
+sem_t* sem_procesos_en_ready;
+sem_t* sem_respuesta_espacio;
+sem_t* sem_respuesta_alloc;
+sem_t* sem_procesos_en_new;
+sem_t* cpus_libres;
 
 void inicializar_recursos(char* ruta_config);
 void crear_primer_proceso(char* ruta);

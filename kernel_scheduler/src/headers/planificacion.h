@@ -5,6 +5,7 @@
 #include"utils/headers/serializacion.h"
 #include"utils/headers/cod_ops.h"
 #include<pthread.h>
+#include<semaphore.h>
 
 extern int pid_counter;
 extern t_queue* cola_new;
@@ -17,6 +18,27 @@ extern t_queue* colas_multinivel;
 extern int nivel_cmn;
 extern t_log* logger;
 extern char* desalojo_colas;
+extern t_list* lista_blocked;
+extern t_list* lista_susp_block;
+extern t_list* lista_susp_ready;
+extern int tiempo_suspension;
+
+
+extern pthread_mutex_t mutex_lista_blocked;
+extern pthread_mutex_t mutex_lista_susp_block;
+extern pthread_mutex_t mutex_lista_susp_ready;
+extern pthread_mutex_t mutex_cola_ready;
+extern pthread_mutex_t mutex_cola_new;
+extern pthread_mutex_t mutex_pid_counter;
+extern pthread_mutex_t mutex_lista_cpus;
+
+
+extern sem_t* sem_eventos_memoria;
+extern sem_t* sem_procesos_en_ready;
+extern sem_t* sem_respuesta_espacio;
+extern sem_t* sem_respuesta_alloc;
+extern sem_t* sem_procesos_en_new;
+extern sem_t* cpus_libres;
 
 typedef enum{
     NEW = 0,
@@ -35,6 +57,7 @@ typedef struct
     char* path;
     Estado estado;
     int prioridad_original;
+    time_t* momento_suspension;
 }t_pcb;
 
 typedef struct{
@@ -52,6 +75,10 @@ typedef struct{
 void gestionar_creacion_proceso(char* path_proceso, int prioridad);
 void* planificador_largo();
 void* planificador_corto();
+void* controlar_suspension(void* arg);
+bool ordenar_por_prioridad_y_tiempo(void* a, void* b);
+void evaluar_des_suspension();
+void* planificador_mediano();
 void fifo();
 void rr();
 void cmn();

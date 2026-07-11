@@ -176,6 +176,42 @@ void manejar_conexion_cpu(int socket_cliente){
                 cpu->ocupada = false;
                 
                 free(nombre_io);
+                pthread_t hilo_timer;
+                uint32_t* pid_arg = malloc(sizeof(uint32_t));
+                *pid_arg = pcb->PID;
+                pthread_create(&hilo_timer, NULL, controlar_suspension, pid_arg);
+                pthread_detach(hilo_timer);
+
+                break;
+            }
+            case SYSCALL_MUTEX_CREATE: {
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                int offset = 0;
+                int length_nombre;
+                memcpy(&length_nombre, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+
+                char* nombre_recurso = malloc(length_nombre);
+                memcpy(nombre_recurso, paquete->buffer->stream + offset, length_nombre);
+
+    
+                t_recurso* recurso = buscar_recurso(nombre_recurso);
+
+                if (recurso == NULL) {
+                    // Inicializamos la estructura del nuevo Mutex
+                    t_recurso* nuevo_recurso = malloc(sizeof(t_recurso));
+                    nuevo_recurso->nombre = string_duplicate(nombre_recurso);
+                    nuevo_recurso->instancias = 1; // Un Mutex arranca disponible (1)
+                    nuevo_recurso->cola_bloqueados = queue_create();
+                    nuevo_recurso->duenio = NULL;
+
+                    list_add(lista_recursos, nuevo_recurso);
+                } 
+
+                free(nombre_recurso);
+                mandar_proc_a_cpu(pcb, cpu);
                 break;
             }
 

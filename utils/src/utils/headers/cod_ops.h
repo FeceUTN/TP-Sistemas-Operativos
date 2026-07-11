@@ -81,6 +81,8 @@ typedef enum{
     OPKM_COMPACTAR,          //KMemory -> KScheduler: iniciar compactación (desalojar CPUs)
     OPKM_COMPACTAR_OK,       //KScheduler -> KMemory: CPUs desalojadas, puede compactar
     OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
+    OPKM_SUSPEND_PROC,
+    OPKM_CHECK_ESPACIO_LIBRE
 }t_codigoop_kmem;
 
 typedef enum{

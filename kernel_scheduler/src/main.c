@@ -10,18 +10,19 @@ int main(int argc, char* argv[]) {
     char* ruta_proceso=argv[2];
 
     inicializar_recursos(ruta_config);
+    inicializar_semaforos();
 
     server_fd = crear_server();
 
     int puerto = config_get_int_value(config,"PUERTO_KMEMORY");
-
-
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
     //iniciar plani largo con un hilo
-    pthread_t hilo_planilargo, hilo_planicorto;
+    pthread_t hilo_planilargo, hilo_planimediano, hilo_planicorto;
     pthread_create(&hilo_planilargo,NULL,planificador_largo,NULL);
     pthread_detach(hilo_planilargo);
+    pthread_create(&hilo_planimediano, NULL, planificador_mediano, NULL);
+    pthread_detach(hilo_planimediano);
     pthread_create(&hilo_planicorto,NULL,planificador_corto,NULL);
     pthread_detach(hilo_planicorto);
 
@@ -60,6 +61,17 @@ void inicializar_recursos(char* ruta_config){
     quantum_rr = config_get_int_value(config, "RR_QUANTUM");
     desalojo_colas = config_get_string_value(config, "QUEUE_PREEMPTION");
     tiempo_suspension = config_get_int_value(config, "SUSPENSION_TIMEOUT");
+
+    cola_new = queue_create();
+    cola_ready = queue_create();
+    colas_multinivel = queue_create();
+    lista_cpus = list_create();
+    lista_ios = list_create();
+    lista_blocked = list_create();
+    lista_recursos = list_create();
+    lista_susp_block = list_create();
+    lista_susp_ready = list_create();
+    //plantear poner una lista de procesos globales por bsod
     
     log_info(logger, "Recursos del Scheduler inicializados. Algoritmo principal: %s", algoritmo_planificacion);
 
@@ -74,9 +86,27 @@ void crear_primer_proceso(char* ruta){
     pcb->prioridad=0;
     pcb->prioridad_original=0;
 
-    //log
-    //mutex
-    queue_push(cola_new,pcb);
+    log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
 
-    //sem al plani largo
+    pthread_mutex_lock(&mutex_cola_new);
+    queue_push(cola_new, pcb);
+    pthread_mutex_unlock(&mutex_cola_new);
+
+    sem_post(&sem_procesos_en_new);
+}
+
+void inicializar_semaforos() {
+    // Inicialización de Mutex
+    pthread_mutex_init(&mutex_lista_blocked, NULL);
+    pthread_mutex_init(&mutex_lista_susp_block, NULL);
+    pthread_mutex_init(&mutex_lista_susp_ready, NULL);
+    pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_pid_counter, NULL);
+
+    sem_init(&sem_eventos_memoria, 0, 0); 
+    sem_init(&sem_procesos_en_ready, 0, 0); 
+    sem_init(&sem_respuesta_espacio, 0, 0);
+    sem_init(&sem_respuesta_alloc, 0, 0);   
+
+    log_info(logger, "Sincronización (Mutex y Semáforos) inicializada correctamente."); // revisar
 }
