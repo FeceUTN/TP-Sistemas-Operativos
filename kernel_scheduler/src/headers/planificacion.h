@@ -33,12 +33,12 @@ extern pthread_mutex_t mutex_pid_counter;
 extern pthread_mutex_t mutex_lista_cpus;
 
 
-extern sem_t* sem_eventos_memoria;
-extern sem_t* sem_procesos_en_ready;
-extern sem_t* sem_respuesta_espacio;
-extern sem_t* sem_respuesta_alloc;
-extern sem_t* sem_procesos_en_new;
-extern sem_t* cpus_libres;
+extern sem_t sem_eventos_memoria;
+extern sem_t sem_procesos_en_ready;
+extern sem_t sem_respuesta_espacio;
+extern sem_t sem_respuesta_alloc;
+extern sem_t sem_procesos_en_new;
+extern sem_t cpus_libres;
 
 typedef enum{
     NEW = 0,
@@ -57,7 +57,7 @@ typedef struct
     char* path;
     Estado estado;
     int prioridad_original;
-    time_t* momento_suspension;
+    time_t momento_suspension;
 }t_pcb;
 
 typedef struct{

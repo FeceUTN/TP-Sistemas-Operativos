@@ -96,17 +96,20 @@ void crear_primer_proceso(char* ruta){
 }
 
 void inicializar_semaforos() {
-    // Inicialización de Mutex
     pthread_mutex_init(&mutex_lista_blocked, NULL);
     pthread_mutex_init(&mutex_lista_susp_block, NULL);
     pthread_mutex_init(&mutex_lista_susp_ready, NULL);
     pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_new, NULL);
     pthread_mutex_init(&mutex_pid_counter, NULL);
+    pthread_mutex_init(&mutex_lista_cpus, NULL);
 
     sem_init(&sem_eventos_memoria, 0, 0); 
     sem_init(&sem_procesos_en_ready, 0, 0); 
     sem_init(&sem_respuesta_espacio, 0, 0);
     sem_init(&sem_respuesta_alloc, 0, 0);   
+    sem_init(&sem_procesos_en_new, 0, 0);   
+    sem_init(&cpus_libres, 0, 0);
 
-    log_info(logger, "Sincronización (Mutex y Semáforos) inicializada correctamente."); // revisar
+    log_info(logger, "Sincronización (Mutex y Semáforos) inicializada correctamente.");
 }

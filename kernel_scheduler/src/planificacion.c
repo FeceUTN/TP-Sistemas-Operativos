@@ -24,13 +24,13 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     queue_push(cola_new,pcb);
     pthread_mutex_unlock(&mutex_cola_new);
 
-    sem_post(sem_procesos_en_new);
+    sem_post(&sem_procesos_en_new);
 }
 
 void* planificador_largo(){
     while(1){
 
-        sem_wait(sem_procesos_en_new);
+        sem_wait(&sem_procesos_en_new);
 
         pthread_mutex_lock(&mutex_cola_new);
         t_pcb* pcb = queue_pop(cola_new);
@@ -57,7 +57,7 @@ void* planificador_largo(){
             queue_push(cola_ready, pcb);
         }
         pthread_mutex_unlock(&mutex_cola_ready);
-        sem_post(sem_procesos_en_ready);
+        sem_post(&sem_procesos_en_ready);
     }
 
     return NULL;
@@ -207,20 +207,20 @@ void* planificador_mediano(){
 
 void fifo(){
     while(1){
-        sem_wait(sem_procesos_en_ready);
-        sem_wait(cpus_libres);
+        sem_wait(&sem_procesos_en_ready);
+        sem_wait(&cpus_libres);
 
         if(queue_is_empty(cola_ready)){
-            sem_post(sem_procesos_en_ready);
-            sem_post(cpus_libres);
+            sem_post(&sem_procesos_en_ready);
+            sem_post(&cpus_libres);
         }
         t_pcb* pcb = queue_peek(cola_ready);
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
             // devolver semaforos por desconexion o no libres
-            sem_post(sem_procesos_en_ready);
-            sem_post(cpus_libres);
+            sem_post(&sem_procesos_en_ready);
+            sem_post(&cpus_libres);
             continue;
         }
         pcb = queue_pop(cola_ready);
@@ -230,13 +230,13 @@ void fifo(){
 
 void rr(){
     while(1){
-        sem_wait(sem_procesos_en_ready);
-        sem_wait(cpus_libres);
+        sem_wait(&sem_procesos_en_ready);
+        sem_wait(&cpus_libres);
 
         pthread_mutex_lock(&mutex_cola_ready);
         if(queue_is_empty(cola_ready)){
-            sem_post(sem_procesos_en_ready);
-            sem_post(cpus_libres);
+            sem_post(&sem_procesos_en_ready);
+            sem_post(&cpus_libres);
             pthread_mutex_unlock(&mutex_cola_ready);
             continue;
         }
@@ -245,8 +245,8 @@ void rr(){
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
-            sem_post(sem_procesos_en_ready);
-            sem_post(cpus_libres);
+            sem_post(&sem_procesos_en_ready);
+            sem_post(&cpus_libres);
             continue;
         }
         pcb = queue_pop(cola_ready);
@@ -269,7 +269,7 @@ void cmn(){
     char** algoritmo_cmn = config_get_array_value(config, "QUEUES_ALGORITHMS");
 
     while (1) {
-        sem_wait(cpus_libres);
+        sem_wait(&cpus_libres);
  
         int nivel = -1;
         t_pcb* pcb = obtener_proc_mayor_prioridad(&nivel);

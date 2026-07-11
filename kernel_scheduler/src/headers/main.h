@@ -13,12 +13,9 @@
 int server_fd;
 int socket_cliente;
 int socket_conexion;
-t_config* config;
-t_log* logger;
 long puerto_escucha;
 long puerto_kmem;
 char* ip_kmem;
-char* algoritmo_planificacion;
 char* algoritmo_planificacion;
 char** algoritmos_colas; 
 int quantum_rr;
@@ -49,12 +46,12 @@ pthread_mutex_t mutex_pid_counter;
 pthread_mutex_t mutex_lista_cpus;
 
 
-sem_t* sem_eventos_memoria;
-sem_t* sem_procesos_en_ready;
-sem_t* sem_respuesta_espacio;
-sem_t* sem_respuesta_alloc;
-sem_t* sem_procesos_en_new;
-sem_t* cpus_libres;
+sem_t sem_eventos_memoria;
+sem_t sem_procesos_en_ready;
+sem_t sem_respuesta_espacio;
+sem_t sem_respuesta_alloc;
+sem_t sem_procesos_en_new;
+sem_t cpus_libres;
 
 void inicializar_recursos(char* ruta_config);
 void crear_primer_proceso(char* ruta);
