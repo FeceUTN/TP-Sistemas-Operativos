@@ -24,7 +24,9 @@ int espacioLibre(){
 void agregar_proceso(t_proceso* proc) {
     char pid_str[12];
     snprintf(pid_str, sizeof(pid_str), "%u", proc->PID);
+    pthread_mutex_lock(&mutex_tabla_procesos);
     dictionary_put(tabla_procesos, pid_str, proc);
+    pthread_mutex_unlock(&mutex_tabla_procesos);
 }
 
 t_proceso* obtener_proceso(uint32_t pid){
@@ -70,25 +72,37 @@ t_proceso* crear_proceso(uint32_t pid, char* path) {
 int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
     uint32_t seg_max = (uint32_t) config_get_long_value(config, "SEGMENT_MAX_SIZE");
     if (tamanio > seg_max) {
-        log_error(logger, "Tamaño de segmento %u excede el máximo %u", tamanio, seg_max);
+        log_error(logger, "Tamanio de segmento %u excede el maximo %u", tamanio, seg_max);
         return -1;
     }
  
+    pthread_mutex_lock(&mutex_tabla_procesos);
     t_proceso* proc = obtener_proceso(pid);
-    if (proc == NULL) return -1;
+    if (proc == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
  
     t_hueco* hueco = seleccionar_hueco(tamanio);
  
     if (hueco == NULL) {
         if (hay_espacio_total(tamanio)) {
-            if (solicitar_compactacion_KScheduler() != 0) return -1;
+            pthread_mutex_unlock(&mutex_tabla_procesos);
+            if (solicitar_compactacion_KScheduler() != 0) {
+                return -1;
+            }
+            pthread_mutex_lock(&mutex_compactacion);
             compactar_memoria();
+            pthread_mutex_unlock(&mutex_compactacion);
             int res = notificar_fin_compactacion_KScheduler();
+            pthread_mutex_lock(&mutex_tabla_procesos);
             hueco = seleccionar_hueco(tamanio);
             if (hueco == NULL || res < 0) {
+                pthread_mutex_unlock(&mutex_tabla_procesos);
                 return -1;
             }
         } else {
+            pthread_mutex_unlock(&mutex_tabla_procesos);
             return -2;
         }
     }
@@ -100,8 +114,9 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
     free(hueco);
  
     list_add(proc->contexto->tabla_segmentos, seg);
+    pthread_mutex_unlock(&mutex_tabla_procesos);
  
-    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, seg_id, tamanio);
+    log_info(logger, "## PID: %u - Segmento Creado %u - Tamanio: %u", pid, seg_id, tamanio);
     return 0;
 }
  
@@ -118,7 +133,7 @@ int hay_espacio_total(uint32_t tamanio) {
 }
 
 
-bool ordenar_por_base(void* a, void* b) { //Auxiliar para el dict iterator
+bool ordenar_por_base(void* a, void* b) {
     return ((t_segmento*)a)->base < ((t_segmento*)b)->base;
 }
 
@@ -196,7 +211,8 @@ t_hueco* buscar_hueco_best_fit(uint32_t tamanio){
     return mejor;
 
 }
-t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){ // Repeticion de codigo, ver como abstraer
+
+t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){
     t_list* huecos = obtener_huecos_libres();
     t_hueco* peor = NULL;
     uint32_t mayor_dif = 0;
@@ -219,7 +235,6 @@ t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){ // Repeticion de codigo, ver 
     return peor;
 }
 
-//Estructura auxiliar para iterar segmentos con su proceso dueño.
 typedef struct {
     t_proceso*  proc;
     t_segmento* seg;
@@ -232,7 +247,7 @@ static bool ordenar_seg_con_proc(void* a, void* b) {
 void compactar_memoria(void){
     log_info(logger, "## Inicio de compactacion.");
 
-    t_list* todos = list_create(); //Recolecta todos los segmentos activos junto con su proceso dueño.
+    t_list* todos = list_create();
 
     t_list* procesos = dictionary_elements(tabla_procesos);
     for (int i = 0; i < list_size(procesos); i++) {
@@ -254,26 +269,15 @@ void compactar_memoria(void){
     for (int i = 0; i < list_size(todos); i++) {
         t_seg_con_proc* entry = list_get(todos, i);
         t_segmento* seg = entry->seg;
-        if (seg->base != cursor) {
-            void* buffer_datos = malloc(seg->limite);
-            if (leer_de_sticks(seg->base, seg->limite, buffer_datos) != 0) {
-                log_error(logger, "Compactacion: error al leer segmento %u del PID %u (base=%u)", seg->id, entry->proc->PID, seg->base);
-                free(buffer_datos);
-                free(entry);
-                continue;
-            }
-            if (escribir_en_sticks(cursor, seg->limite, buffer_datos) != 0) {
-                log_error(logger, "Compactacion: error al escribir segmento %u del PID %u (dest=%u)", seg->id, entry->proc->PID, cursor);
-                free(buffer_datos);
-                free(entry);
-                continue;
-            }
+        uint32_t tamanio_seg = seg->limite;
 
-            free(buffer_datos);
+        void* buffer = malloc(tamanio_seg);
+        leer_de_sticks(seg->base, tamanio_seg, buffer);
 
-            log_debug(logger, "Compactacion: PID %u seg %u movido de base %u -> %u", entry->proc->PID, seg->id, seg->base, cursor);
-            seg->base = cursor; //Actualiza la base en la tabla de segmentos del proceso.
-        }
+        seg->base = cursor;
+
+        escribir_en_sticks(cursor, tamanio_seg, buffer);
+        free(buffer);
 
         cursor += seg->limite;
         free(entry);
@@ -387,26 +391,32 @@ int suspender_proceso(uint32_t pid) {
  
     char pid_str[12];
     snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
+    pthread_mutex_lock(&mutex_tabla_procesos);
     dictionary_put(tabla_procesos, pid_str, swap_segs);
+    pthread_mutex_unlock(&mutex_tabla_procesos);
  
     return 0;
 }
- 
+
 int dessuspender_proceso(uint32_t pid) {
     char pid_str[12];
     snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
 
+    pthread_mutex_lock(&mutex_tabla_procesos);
     t_dictionary* swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_str);
     if (swap_segs == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
         return -1;
     }
  
     t_proceso* proc = obtener_proceso(pid);
     if (proc == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
         return -1;
     }
  
     t_list* tabla = proc->contexto->tabla_segmentos;
+    t_list* segmentos_restaurados = list_create();
  
     for (int i = 0; i < list_size(tabla); i++) {
         t_segmento* seg = list_get(tabla, i);
@@ -418,6 +428,39 @@ int dessuspender_proceso(uint32_t pid) {
  
         t_hueco* hueco = seleccionar_hueco(info->tamanio);
         if (hueco == NULL) {
+            log_error(logger, "## Inicio rollback: PID %u, segmentos restaurados revertidos", pid);
+            
+            for (int j = 0; j < list_size(segmentos_restaurados); j++) {
+                t_segmento* seg_restaurado = list_get(segmentos_restaurados, j);
+                char key_rollback[16];
+                snprintf(key_rollback, sizeof(key_rollback), "%u", seg_restaurado->id);
+                t_seg_swap_info* info_rollback = (t_seg_swap_info*) dictionary_get(swap_segs, key_rollback);
+                
+                if (info_rollback != NULL) {
+                    void* buffer_rollback = malloc(info_rollback->tamanio);
+                    uint32_t bytes_restantes = info_rollback->tamanio;
+                    
+                    for (uint32_t b = 0; b < info_rollback->cant_bloques; b++) {
+                        void* bloque_buf = malloc(swap_info->tamanio_bloque);
+                        leer_bloque_swap(swap_info->fd, info_rollback->bloques[b], bloque_buf);
+                        
+                        uint32_t bytes_en_bloque = bytes_restantes > swap_info->tamanio_bloque
+                            ? swap_info->tamanio_bloque : bytes_restantes;
+                        memcpy((uint8_t*)buffer_rollback + b * swap_info->tamanio_bloque, bloque_buf, bytes_en_bloque);
+                        free(bloque_buf);
+                        bytes_restantes -= bytes_en_bloque;
+                    }
+                    
+                    escribir_en_sticks(seg_restaurado->base, info_rollback->tamanio, buffer_rollback);
+                    free(buffer_rollback);
+                }
+                
+                seg_restaurado->base = 0;
+                seg_restaurado->limite = 0;
+            }
+            
+            list_destroy(segmentos_restaurados);
+            pthread_mutex_unlock(&mutex_tabla_procesos);
             return -1;
         }
  
@@ -445,18 +488,30 @@ int dessuspender_proceso(uint32_t pid) {
         liberar_bloques_swap(info->bloques, info->cant_bloques);
         free(info->bloques);
         free(info);
+        
+        t_segmento* seg_restaurado = malloc(sizeof(t_segmento));
+        seg_restaurado->id = seg->id;
+        seg_restaurado->base = seg->base;
+        seg_restaurado->limite = seg->limite;
+        list_add(segmentos_restaurados, seg_restaurado);
     }
  
+    list_destroy(segmentos_restaurados);
     dictionary_remove(tabla_procesos, pid_str);
     dictionary_destroy(swap_segs);
+    pthread_mutex_unlock(&mutex_tabla_procesos);
 
     return 0;
 }
 
 
 int finalizar_proceso(uint32_t pid) {
+    pthread_mutex_lock(&mutex_tabla_procesos);
     t_proceso* proc = obtener_proceso(pid);
-    if (proc == NULL) return -1;
+    if (proc == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
 
     char pid_swap_str[20];
     snprintf(pid_swap_str, sizeof(pid_swap_str), "%u_swap", pid);
@@ -465,7 +520,9 @@ int finalizar_proceso(uint32_t pid) {
         void liberar_swap_info(void* value) {
             t_seg_swap_info* info = (t_seg_swap_info*) value;
             if (info) {
+                pthread_mutex_lock(&mutex_swap_info);
                 liberar_bloques_swap(info->bloques, info->cant_bloques);
+                pthread_mutex_unlock(&mutex_swap_info);
                 free(info->bloques);
                 free(info);
             }
@@ -478,6 +535,7 @@ int finalizar_proceso(uint32_t pid) {
     char pid_str[12];
     snprintf(pid_str, sizeof(pid_str), "%u", pid);
     dictionary_remove(tabla_procesos, pid_str);
+    pthread_mutex_unlock(&mutex_tabla_procesos);
  
     return 0;
 }
@@ -493,8 +551,12 @@ void liberar_bloques_swap(uint32_t* bloques, uint32_t cant_bloques) {
 }
 
 int liberar_segmento(uint32_t pid, uint32_t seg_id) {
+    pthread_mutex_lock(&mutex_tabla_procesos);
     t_proceso* proc = obtener_proceso(pid);
-    if (proc == NULL) return -1;
+    if (proc == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
  
     t_list* tabla = proc->contexto->tabla_segmentos;
     for (int i = 0; i < list_size(tabla); i++) {
@@ -502,9 +564,11 @@ int liberar_segmento(uint32_t pid, uint32_t seg_id) {
         if (seg->id == seg_id) {
             list_remove(tabla, i);
             free(seg);
-            return 0; // Es necesario el manejo de error aca? Medio overkill
+            pthread_mutex_unlock(&mutex_tabla_procesos);
+            return 0;
         }
     }
+    pthread_mutex_unlock(&mutex_tabla_procesos);
     return -1;
 }
 

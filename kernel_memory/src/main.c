@@ -11,6 +11,11 @@ t_list* lista_memory_sticks = NULL;
 int fd_KScheduler = -1;
 t_swap* swap_info = NULL;
 
+pthread_mutex_t mutex_tabla_procesos;
+pthread_mutex_t mutex_lista_sticks;
+pthread_mutex_t mutex_swap_info;
+pthread_mutex_t mutex_compactacion;
+
 int main(int argc, char* argv[]) {
 
     if(argc<2){ 
@@ -40,4 +45,9 @@ void inicializarRecursosKMemory(char* ruta_config){
     tabla_procesos = dictionary_create();
     lista_memory_sticks = list_create();
     swap_info = NULL;
+
+    pthread_mutex_init(&mutex_tabla_procesos, NULL);
+    pthread_mutex_init(&mutex_lista_sticks, NULL);
+    pthread_mutex_init(&mutex_swap_info, NULL);
+    pthread_mutex_init(&mutex_compactacion, NULL);
 }

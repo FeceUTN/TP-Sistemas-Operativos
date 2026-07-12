@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include "headers/main.h"
 #include "utils/headers/cod_ops.h"
 #include "utils/headers/serializacion.h"
@@ -41,6 +42,7 @@ typedef struct {
     uint32_t base;
     uint32_t tamanio;
 } t_hueco;
+
 typedef struct {
     int fd;
     uint32_t tamanio_bloque;
