@@ -1,4 +1,5 @@
 #include "headers/conexiones.h"
+#include "headers/coordinacion.h"
 
 int crearServer(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
@@ -374,8 +375,9 @@ int solicitar_compactacion_KScheduler(void) {
     return ok;
 }
 
-void notificar_fin_compactacion_KScheduler(void) {
-    if (fd_KScheduler < 0) return;
+int notificar_fin_compactacion_KScheduler(void) {
+    if (fd_KScheduler < 0) return -1;
     t_buffer* buf = crear_buffer(0);
     empaquetar(buf, fd_KScheduler, OPKM_FIN_COMPACTACION);
+    return 0;
 }

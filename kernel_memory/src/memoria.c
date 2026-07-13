@@ -1,4 +1,6 @@
 #include "headers/memoria.h"
+#include "headers/coordinacion.h"
+#include "headers/operaciones.h"
 
 uint32_t memoria_total_disponible() {
     uint32_t total = 0;
