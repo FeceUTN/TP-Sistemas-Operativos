@@ -18,7 +18,29 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pcb->prioridad = prioridad;
     //y resto de elementos (si hay)
 
-    //log
+    log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
+
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    int length_path = strlen(path_proceso) + 1;
+    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    memcpy(buffer->stream + offset, &pid_asign, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &length_path, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer->stream + offset, path_proceso, length_path);
+
+    empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
+    sem_wait(&sem_respuesta_init_proc); 
+
+    if(respuesta_init_proc != 1){
+        log_error(logger, "Kernel Memory rechazó la creación del proceso %d", pcb->PID);
+        free(pcb->path);
+        free(pcb);
+        return;
+    }
 
     pthread_mutex_lock(&mutex_cola_new);
     queue_push(cola_new,pcb);
@@ -29,7 +51,6 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
 
 void* planificador_largo(){
     while(1){
-
         sem_wait(&sem_procesos_en_new);
 
         pthread_mutex_lock(&mutex_cola_new);
@@ -150,10 +171,9 @@ void evaluar_des_suspension(){
         memcpy(buffer->stream, &(pcb->PID), sizeof(uint32_t));
         empaquetar(buffer, socket_conexion, OPKM_CHECK_ESPACIO_LIBRE);
 
-        int respuesta_memoria;
-        recv(socket_conexion, &respuesta_memoria, sizeof(int), MSG_WAITALL);
+        sem_wait(&sem_respuesta_espacio);
 
-        if (respuesta_memoria == ESPACIO_DISPONIBLE) {
+        if (respuesta_espacio_global == OPKM_ESPACIO_DISPONIBLE) {
             
             pthread_mutex_lock(&mutex_lista_susp_ready);
             for(int j = 0; j < list_size(lista_susp_ready); j++){
@@ -184,7 +204,6 @@ void evaluar_des_suspension(){
 
 void* planificador_mediano(){
     log_info(logger, "Planificador de Mediano Plazo iniciado.");
-
     while (1) {
         sem_wait(&sem_eventos_memoria);
 
@@ -196,17 +215,14 @@ void* planificador_mediano(){
             evaluar_des_suspension();
         }
     }
-    
     return NULL;
 }
-
-
-
 
 // -------------------- PLANI-CORTO-ALGORITMOS -----------------------
 
 void fifo(){
     while(1){
+        if(compactacion_en_curso) continue;
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
@@ -230,6 +246,7 @@ void fifo(){
 
 void rr(){
     while(1){
+        if(compactacion_en_curso) continue;
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
@@ -267,8 +284,8 @@ void rr(){
 
 void cmn(){
     char** algoritmo_cmn = config_get_array_value(config, "QUEUES_ALGORITHMS");
-
     while (1) {
+        if(compactacion_en_curso) continue;
         sem_wait(&cpus_libres);
  
         int nivel = -1;
@@ -385,6 +402,22 @@ t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
         }
     }
     return NULL;
+}
+
+void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
+    log_info(logger, "## Inicio de compactación");
+    compactacion_en_curso = true;
+
+    pthread_mutex_lock(&mutex_lista_cpus);
+    for (int i = 0; i < list_size(lista_cpus); i++){
+        t_cpu* otra_cpu = list_get(lista_cpus, i);
+        if (otra_cpu->ocupada && otra_cpu->pcb_actual != NULL && otra_cpu->socket != cpu_solicitante->socket) {
+            t_buffer* buf = crear_buffer(sizeof(uint32_t));
+            agregar_a_buffer(buf, &(otra_cpu->pcb_actual->PID), sizeof(uint32_t));
+            empaquetar(buf, otra_cpu->socket, OPCPU_INTERRUPT_PROC);
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_cpus);
 }
 
 

@@ -23,6 +23,12 @@ extern t_list* lista_susp_block;
 extern t_list* lista_susp_ready;
 extern int tiempo_suspension;
 
+//variables de comunicación
+extern bool compactacion_en_curso;
+extern int respuesta_espacio_global;
+extern int respuesta_alloc;
+extern int respuesta_init_proc;
+
 
 extern pthread_mutex_t mutex_lista_blocked;
 extern pthread_mutex_t mutex_lista_susp_block;
@@ -39,6 +45,7 @@ extern sem_t sem_respuesta_espacio;
 extern sem_t sem_respuesta_alloc;
 extern sem_t sem_procesos_en_new;
 extern sem_t cpus_libres;
+extern sem_t sem_respuesta_init_proc;
 
 typedef enum{
     NEW = 0,

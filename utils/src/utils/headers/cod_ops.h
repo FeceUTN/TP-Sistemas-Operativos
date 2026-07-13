@@ -34,6 +34,7 @@ typedef enum {
     OP_MEMORY_READ_OK,           // KM responde con valor leído (mock)
     OP_MEMORY_WRITE,             // CPU solicita escritura en memoria (mock)
     OP_MEMORY_WRITE_OK,          // KM confirma escritura (mock)
+    OP_MOTIVO_COMPACTACION
 } op_kernel_memory;
 
 //codigos de operacion entre ks y cpu
@@ -82,7 +83,8 @@ typedef enum{
     OPKM_COMPACTAR_OK,       //KScheduler -> KMemory: CPUs desalojadas, puede compactar
     OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
     OPKM_SUSPEND_PROC,
-    OPKM_CHECK_ESPACIO_LIBRE
+    OPKM_CHECK_ESPACIO_LIBRE,
+    OPKM_ESPACIO_DISPONIBLE
 }t_codigoop_kmem;
 
 typedef enum{

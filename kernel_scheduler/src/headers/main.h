@@ -24,6 +24,12 @@ int tiempo_suspension;
 int pid_counter;
 int nivel_cmn;
 
+// Variables de comunicación
+bool compactacion_en_curso=false;
+int respuesta_espacio_global;
+int respuesta_alloc;
+int respuesta_init_proc;
+
 t_log* logger;
 t_config* config;
 
@@ -52,6 +58,9 @@ sem_t sem_respuesta_espacio;
 sem_t sem_respuesta_alloc;
 sem_t sem_procesos_en_new;
 sem_t cpus_libres;
+sem_t sem_desalojo_cpus;
+sem_t sem_fin_compactacion;
+sem_t sem_respuesta_init_proc;
 
 void inicializar_recursos(char* ruta_config);
 void crear_primer_proceso(char* ruta);

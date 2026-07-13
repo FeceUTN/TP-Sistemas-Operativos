@@ -2,7 +2,7 @@
 
 int main(int argc, char* argv[]) {
     if(argc<3){ 
-        printf("Error al iniciar Kernel Schedule, falta de argumentos");
+        printf("Error al iniciar Kernel Scheduler, falta de argumentos");
         return EXIT_FAILURE;
     }
 
@@ -17,14 +17,14 @@ int main(int argc, char* argv[]) {
     int puerto = config_get_int_value(config,"PUERTO_KMEMORY");
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
-    //iniciar plani largo con un hilo
-    pthread_t hilo_planilargo, hilo_planimediano, hilo_planicorto;
+    pthread_t hilo_planilargo, hilo_planimediano, hilo_planicorto,hilo_escucha_memoria;
     pthread_create(&hilo_planilargo,NULL,planificador_largo,NULL);
     pthread_detach(hilo_planilargo);
     pthread_create(&hilo_planimediano, NULL, planificador_mediano, NULL);
     pthread_detach(hilo_planimediano);
     pthread_create(&hilo_planicorto,NULL,planificador_corto,NULL);
     pthread_detach(hilo_planicorto);
+    pthread_create(&hilo_escucha_memoria,NULL,escuchar_kernel_memory,&socket_conexion);
 
     crear_primer_proceso(ruta_proceso);
 
@@ -88,6 +88,30 @@ void crear_primer_proceso(char* ruta){
 
     log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
 
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    int length_path = strlen(ruta) + 1; // +1 para incluir el fin de cadena '\0'
+    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    int pid_cero = 0;
+    memcpy(buffer->stream + offset, &pid_cero, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &length_path, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer->stream + offset, pcb->path, length_path);
+
+    empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
+
+    sem_wait(&sem_respuesta_init_proc); 
+
+    if(respuesta_init_proc != 1){
+        log_error(logger, "Kernel Memory rechazó la inicialización del proceso inicial (PID 0)");
+        if(pcb->path) free(pcb->path);
+        free(pcb);
+        return;
+    }
+
     pthread_mutex_lock(&mutex_cola_new);
     queue_push(cola_new, pcb);
     pthread_mutex_unlock(&mutex_cola_new);
@@ -110,6 +134,8 @@ void inicializar_semaforos() {
     sem_init(&sem_respuesta_alloc, 0, 0);   
     sem_init(&sem_procesos_en_new, 0, 0);   
     sem_init(&cpus_libres, 0, 0);
+    sem_init(&sem_desalojo_cpus,0,0);
+    sem_init(&sem_fin_compactacion,0,0);
 
     log_info(logger, "Sincronización (Mutex y Semáforos) inicializada correctamente.");
 }

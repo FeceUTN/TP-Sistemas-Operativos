@@ -15,6 +15,11 @@ extern t_list* lista_ios;
 extern t_list* lista_blocked;
 extern t_queue* cola_ready;
 extern t_list* lista_recursos;
+extern int respuesta_espacio_global;
+extern int respuesta_alloc;
+
+extern sem_t sem_desalojo_cpus;
+extern sem_t sem_fin_compactacion;
 
 typedef enum{
     SYS_INIT_PROC
@@ -55,5 +60,7 @@ t_io* buscar_struct_io(char* nombre_io);
 t_io* buscar_io_por_socket(int socket_buscado);
 void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado); //creo que van en planificacion junto con la estructura de recurso, revisar
 void restaurar_prioridad(t_pcb* pcb);
+void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante);
+void* escuchar_kernel_memory(void* arg);
 
 #endif

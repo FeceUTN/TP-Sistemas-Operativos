@@ -300,11 +300,90 @@ void manejar_conexion_cpu(int socket_cliente){
                 free(nombre_recurso);
                 break;
             }
+            case OP_MOTIVO_COMPACTACION:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                if(pcb != NULL) {
+                    pcb->estado = READY;
+                    log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
+            
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    list_add_in_index(cola_ready->elements, 0, pcb);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+            
+                    cpu->pcb_actual = NULL;
+                    cpu->ocupada = false;
+                    sem_post(&sem_desalojo_cpus); 
+                }
+                break;
+            }
+            case SYSCALL_MEM_ALLOC:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+            
+                int offset = 0;
+                int id_segmento, tamanio;
+                memcpy(&id_segmento, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+                memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
+                
+                log_info(logger, "## (%d) Solicitó syscall: MEM_ALLOC", pcb->PID); 
+            
+                t_buffer* buffer_km = malloc(sizeof(t_buffer));
+                buffer_km->size = sizeof(uint32_t) + sizeof(int) * 2;
+                buffer_km->stream = malloc(buffer_km->size);
+            
+                int offset_km = 0;
+                memcpy(buffer_km->stream + offset_km, &(pcb->PID), sizeof(uint32_t));
+                offset_km += sizeof(uint32_t);
+                memcpy(buffer_km->stream + offset_km, &id_segmento, sizeof(int));
+                offset_km += sizeof(int);
+                memcpy(buffer_km->stream + offset_km, &tamanio, sizeof(int));
+            
+                empaquetar(buffer_km, socket_conexion, OPKM_CREAR_SEGMENTO);
+                
+                sem_wait(&sem_respuesta_alloc); 
+            
+                if (respuesta_alloc == 1){
+                    mandar_proc_a_cpu(pcb, cpu);
+                    
+                } else if (respuesta_alloc == 2){ 
+                    //COmpactacion
+                    
+                    iniciar_desalojo_por_compactacion(cpu);
 
+                    int cpus_a_esperar = 0;
+                    pthread_mutex_lock(&mutex_lista_cpus);
+                    for(int i = 0; i < list_size(lista_cpus); i++) {
+                        t_cpu* aux = list_get(lista_cpus, i);
+                        if(aux->ocupada && aux->socket != cpu->socket) cpus_a_esperar++;
+                    }
+                    pthread_mutex_unlock(&mutex_lista_cpus);
+
+                    for(int i = 0; i < cpus_a_esperar; i++) sem_wait(&sem_desalojo_cpus);
+
+                    t_buffer* buffer_compactar = malloc(sizeof(t_buffer));
+                    buffer_compactar->size = 0; 
+                    buffer_compactar->stream = NULL;
+                    empaquetar(buffer_compactar, socket_conexion, 207);
+
+                    sem_wait(&sem_fin_compactacion);
+                    compactacion_en_curso = false;
+                    
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    int listos = queue_size(cola_ready);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                    for(int i=0; i<listos; i++) sem_post(&sem_procesos_en_ready);
+                    mandar_proc_a_cpu(pcb, cpu); 
+                    
+                } else {
+                    log_error(logger, "Out of Memory para el proceso %d", pcb->PID);
+                }
+                break;
+            }
         }
             eliminar_paquete(paquete);
     }
-    
     close(socket_cliente);
 }
 
@@ -398,6 +477,55 @@ int obtener_socket_io(char* nombre_io){
     return socket;
 }
 
+void mandar_mensaje_liberar_memoria(uint32_t pid){
+    t_buffer* buffer=malloc(sizeof(t_buffer));
+    buffer->size=sizeof(uint32_t);
+    buffer->stream= malloc(buffer->size);
+
+    memcpy(buffer->stream,&pid,sizeof(uint32_t));
+    empaquetar(buffer,socket_conexion,OPKM_MEM_LIBRE);
+}
+
+void* escuchar_kernel_memory(void* arg){
+    int socket_memoria = *(int*)arg;
+    int cod_op;
+
+    log_info(logger, "Hilo escuchador de Kernel Memory iniciado.");
+
+    while (1) {
+        int bytes = recv(socket_memoria, &cod_op, sizeof(int), MSG_WAITALL);
+
+        if (bytes <= 0) {
+            log_error(logger, "Se perdió la conexión con Kernel Memory.");
+            return NULL;
+        }
+
+        switch (cod_op) {
+            case OPKM_FIN_COMPACTACION:
+                log_info(logger, "## Fin de compactación");
+                sem_post(&sem_fin_compactacion); 
+                break;
+            case OPKM_NUEVO_STICK:
+                sem_post(&sem_eventos_memoria); 
+                break;
+            case OPKM_RESPUESTA_ESPACIO:
+                recv(socket_memoria, &respuesta_espacio_global, sizeof(int), MSG_WAITALL);
+                sem_post(&sem_respuesta_espacio); 
+                break;
+            case OPKM_RESPUESTA_ALLOC:
+                recv(socket_memoria, &respuesta_alloc, sizeof(int), MSG_WAITALL);
+                sem_post(&sem_respuesta_alloc);
+                break;
+            default:
+                log_warning(logger, "Operación de Memoria recibida: %d", cod_op);
+                break;
+        }
+    }
+    return NULL;
+}
+
+//-------------------- AUXILIARES ----------------------
+
 t_pcb* buscar_pcb_global(int pid){
     t_pcb* pcb= NULL;
 
@@ -429,15 +557,6 @@ t_recurso* buscar_recurso(char* nombre_recurso){
         }
     }
     return recurso;
-}
-
-void mandar_mensaje_liberar_memoria(uint32_t pid){
-    t_buffer* buffer=malloc(sizeof(t_buffer));
-    buffer->size=sizeof(uint32_t);
-    buffer->stream= malloc(buffer->size);
-
-    memcpy(buffer->stream,&pid,sizeof(uint32_t));
-    empaquetar(buffer,socket_conexion,OPKM_MEM_LIBRE);
 }
 
 t_io* buscar_struct_io(char* nombre_io){
