@@ -25,7 +25,6 @@ int pid_counter;
 int nivel_cmn;
 
 // Variables de comunicación
-bool compactacion_en_curso=false;
 int respuesta_espacio_global;
 int respuesta_alloc;
 int respuesta_init_proc;
@@ -42,6 +41,7 @@ t_list* lista_blocked;
 t_list* lista_recursos;
 t_list* lista_susp_block;
 t_list* lista_susp_ready;
+t_list* lista_procesos_global;
 
 pthread_mutex_t mutex_lista_blocked;
 pthread_mutex_t mutex_lista_susp_block;
@@ -50,7 +50,9 @@ pthread_mutex_t mutex_cola_ready;
 pthread_mutex_t mutex_cola_new;
 pthread_mutex_t mutex_pid_counter;
 pthread_mutex_t mutex_lista_cpus;
-
+pthread_mutex_t mutex_lista_procesos_global;
+pthread_mutex_t mutex_planificacion_frenada; //lo que era antes el bool de compactacion en curso, pero eso provocaba espera activa. SI este mutex esta en 0, no puede avanzar en caso de estar haciendo compactacion o bsod
+//revisar igualmente
 
 sem_t sem_eventos_memoria;
 sem_t sem_procesos_en_ready;

@@ -71,7 +71,7 @@ void inicializar_recursos(char* ruta_config){
     lista_recursos = list_create();
     lista_susp_block = list_create();
     lista_susp_ready = list_create();
-    //plantear poner una lista de procesos globales por bsod
+    lista_procesos_global = list_create();
     
     log_info(logger, "Recursos del Scheduler inicializados. Algoritmo principal: %s", algoritmo_planificacion);
 
@@ -85,6 +85,10 @@ void crear_primer_proceso(char* ruta){
     pcb->PID=0;
     pcb->prioridad=0;
     pcb->prioridad_original=0;
+
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    list_add(lista_procesos_global,pcb);
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
 
     log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
 
@@ -127,6 +131,8 @@ void inicializar_semaforos() {
     pthread_mutex_init(&mutex_cola_new, NULL);
     pthread_mutex_init(&mutex_pid_counter, NULL);
     pthread_mutex_init(&mutex_lista_cpus, NULL);
+    pthread_mutex_init(&mutex_lista_procesos_global,NULL);
+    pthread_mutex_init(&mutex_planificacion_frenada,NULL);
 
     sem_init(&sem_eventos_memoria, 0, 0); 
     sem_init(&sem_procesos_en_ready, 0, 0); 

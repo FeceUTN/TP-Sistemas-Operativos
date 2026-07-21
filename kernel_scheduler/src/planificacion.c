@@ -18,6 +18,10 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pcb->prioridad = prioridad;
     //y resto de elementos (si hay)
 
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    list_add(lista_procesos_global,pcb);
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
+
     log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
 
     t_buffer* buffer = malloc(sizeof(t_buffer));
@@ -143,16 +147,6 @@ void* controlar_suspension(void* arg) {
     return NULL;
 }
 
-bool ordenar_por_prioridad_y_tiempo(void* a, void* b){
-    t_pcb* pcb1 = (t_pcb*)a;
-    t_pcb* pcb2 = (t_pcb*)b;
-
-    if (pcb1->prioridad != pcb2->prioridad) {
-        return pcb1->prioridad < pcb2->prioridad; 
-    }
-    return pcb1->momento_suspension < pcb2->momento_suspension;
-}
-
 void evaluar_des_suspension(){
     t_list* candidatos = list_create();
     
@@ -222,7 +216,8 @@ void* planificador_mediano(){
 
 void fifo(){
     while(1){
-        if(compactacion_en_curso) continue;
+        pthread_mutex_lock(&mutex_planificacion_frenada);
+        pthread_mutex_unlock(&mutex_planificacion_frenada);
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
@@ -246,7 +241,8 @@ void fifo(){
 
 void rr(){
     while(1){
-        if(compactacion_en_curso) continue;
+        pthread_mutex_lock(&mutex_planificacion_frenada);
+        pthread_mutex_unlock(&mutex_planificacion_frenada);
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
@@ -285,7 +281,8 @@ void rr(){
 void cmn(){
     char** algoritmo_cmn = config_get_array_value(config, "QUEUES_ALGORITHMS");
     while (1) {
-        if(compactacion_en_curso) continue;
+        pthread_mutex_lock(&mutex_planificacion_frenada);
+        pthread_mutex_unlock(&mutex_planificacion_frenada);
         sem_wait(&cpus_libres);
  
         int nivel = -1;
@@ -393,7 +390,6 @@ bool intentar_desalojo_por_prioridad(int prioridad_entrante){
     return true;
 }
 
-
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
     for (int i = 0; i < nivel_cmn; i++) {
         if (!queue_is_empty(colas_multinivel)) {
@@ -404,9 +400,19 @@ t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
     return NULL;
 }
 
+bool ordenar_por_prioridad_y_tiempo(void* a, void* b){
+    t_pcb* pcb1 = (t_pcb*)a;
+    t_pcb* pcb2 = (t_pcb*)b;
+
+    if (pcb1->prioridad != pcb2->prioridad) {
+        return pcb1->prioridad < pcb2->prioridad; 
+    }
+    return pcb1->momento_suspension < pcb2->momento_suspension;
+}
+
 void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
     log_info(logger, "## Inicio de compactación");
-    compactacion_en_curso = true;
+    pthread_mutex_trylock(&mutex_planificacion_frenada);
 
     pthread_mutex_lock(&mutex_lista_cpus);
     for (int i = 0; i < list_size(lista_cpus); i++){
@@ -420,33 +426,19 @@ void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
     pthread_mutex_unlock(&mutex_lista_cpus);
 }
 
+void finalizar_operacion_io_y_ready(uint32_t pid){
+    t_pcb* pcb = buscar_pcb_global(pid);
+    if (pcb != NULL) {
+        pcb->estado = READY;
+        log_info(logger, "## (%d) finalizó IO y pasa a READY", pcb->PID);
 
-/*
-    t_buffer* buffer = malloc(sizeof(t_buffer));
-    int length_path = strlen(path_proceso)+1;
-    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
-    buffer->stream = malloc(buffer->size);
-
-    int offset = 0;
-    memcpy(buffer->stream+offset, &pid_asign,sizeof(uint32_t));
-    offset+=sizeof(uint32_t);
-    memcpy(buffer->stream + offset, &length_path, sizeof(int));
-    offset+=sizeof(uint32_t);
-    memcpy(buffer->stream + offset, path_proceso, length_path);
-
-    empaquetar(buffer, socket_conexion, OP_INIT_PROC);
-
-    int respuesta;
-    int bytes = recv(buffer, &respuesta, sizeof(int),MSG_WAITALL); 
-
-    if(bytes<0){
-        // log error
-        return;
+        pthread_mutex_lock(&mutex_cola_ready);
+        if (nivel_cmn > 0) {
+            queue_push(colas_multinivel, pcb);
+        } else {
+            queue_push(cola_ready, pcb);
+        }
+        pthread_mutex_unlock(&mutex_cola_ready);
+        sem_post(&sem_procesos_en_ready);
     }
-
-    if(respuesta!=ACEPTADO){
-        //log error
-        return;
-    }
-        SE USA PERO NO ACA. LO GUARDO
-    */
+}

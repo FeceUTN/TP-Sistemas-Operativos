@@ -20,6 +20,8 @@ typedef enum { //REVISAR: Hay que cambiar los valores según lo que pongamos
     OP_IO_STDOUT= 12, //Kernel -> IO STDOUT:[pid:u32][size:u32][data:size]
     OP_IO_FIN= 13, //IO -> Kernel (SLEEP/STDOUT):[pid:u32]
     OP_IO_FIN_STDIN= 14, //IO -> Kernel (STDIN):[pid:u32][size:u32][data:size]
+    OP_IO_FIN_STDOUT,
+    OP_IO_STDOUT_WRITE
 } op_io_t;
 
 //codigos de operacion entre km y cpu
@@ -84,7 +86,16 @@ typedef enum{
     OPKM_FIN_COMPACTACION,   //KMemory -> KScheduler: compactación finalizada
     OPKM_SUSPEND_PROC,
     OPKM_CHECK_ESPACIO_LIBRE,
-    OPKM_ESPACIO_DISPONIBLE
+    OPKM_ESPACIO_DISPONIBLE,
+    OPKM_NUEVO_STICK,
+    OPKM_RESPUESTA_ESPACIO,
+    OPKM_RESPUESTA_ALLOC,
+    OPKM_RESPUESTA_INIT,
+    OPKM_LECTURA_STDOUT,
+    OPKM_RESPUESTA_LECTURA_STDOUT,
+    OPKM_WRITE,
+    OPKM_RESPUESTA_WRITE_OK,
+    OPKM_CREAR_SEGMENTO
 }t_codigoop_kmem;
 
 typedef enum{
