@@ -64,7 +64,7 @@ void* planificador_largo(){
         if (pcb == NULL) continue;
 
         pcb->estado = READY;
-        // log oblig
+        log_info(logger, "## (%d) Pasa del estado NEW al estado READY", pcb->PID);
 
         pthread_mutex_lock(&mutex_cola_ready);
         if (nivel_cmn > 0) {
@@ -337,7 +337,7 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     cpu->pcb_actual=pcb;
     int estado_anterior = pcb->estado;
     pcb->estado = EXEC;
-    //LOG OBL
+    log_info(logger, "## (%d) Pasa del estado READY al estado EXEC", pcb->PID);
 
     t_buffer* buffer = malloc(sizeof(t_buffer));
     buffer->size = sizeof(uint32_t);
@@ -381,7 +381,7 @@ bool intentar_desalojo_por_prioridad(int prioridad_entrante){
     if (cpu_a_desalojar == NULL) return false;
  
     t_pcb* desalojado = cpu_a_desalojar->pcb_actual;
-    log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso - %d con prioridad %d", desalojado->PID, desalojado->prioridad, desalojado->PID, prioridad_entrante);
+    log_info(logger, "## (%d) Prioridad: %d Desalojado por cola más prioritaria por el proceso %d con prioridad %d", desalojado->PID, desalojado->prioridad, desalojado->PID, prioridad_entrante);
     t_buffer* buf = crear_buffer(sizeof(uint32_t));
     agregar_a_buffer(buf, &(desalojado->PID), sizeof(uint32_t));
     empaquetar(buf, cpu_a_desalojar->socket, OPCPU_INTERRUPT_PROC);
@@ -390,8 +390,8 @@ bool intentar_desalojo_por_prioridad(int prioridad_entrante){
 }
 
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
-    for (int i = 0; i < nivel_cmn; i++) {
-        if (!queue_is_empty(colas_multinivel)) {
+    for (int i = 0; i < nivel_cmn; i++){
+        if(!queue_is_empty(colas_multinivel)){
             *nivel_out = i;
             return queue_pop(colas_multinivel);
         }
