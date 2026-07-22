@@ -27,7 +27,7 @@ int iniciar_conexion_kmem(char* ip, long puerto){
         log_error(logger,"Fallo en conexion con Kernel Memory");
         return -1;
     }
-    log_info(logger,"## Conectado a Kernel Memory, IP: %s ; PUERTO: %ld", ip, puerto);
+    log_info(logger, "## Conectado a Kernel Memory");
     return socket;
 }
 
@@ -63,10 +63,10 @@ void* atender_cliente(void* arg){
 void manejar_conexion_cpu(int socket_cliente){
     int cpu_id;
     int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL); //rev
-    //log
+    log_info(logger, "## CPU %d Conectada", cpu_id);
 
     if(bytes<0){
-        //log error
+        log_error(logger,"## NO SE PUDO CONECTAR CPU");
         return;
     }
 
@@ -80,7 +80,7 @@ void manejar_conexion_cpu(int socket_cliente){
         }
 
         switch(paquete->codigo_operacion){ //desempaquetar
-            case SYS_INIT_PROC:{
+            case SYSCALL_INIT_PROC:{
                 t_paquete_proceso* paquete_proc = desempaquetar_proceso(paquete);
                 gestionar_creacion_proceso(paquete_proc->path, paquete_proc->prioridad);
                 free(paquete_proc);
@@ -93,9 +93,8 @@ void manejar_conexion_cpu(int socket_cliente){
                 if(pcb!=NULL){
                     int estado_anterior=pcb->estado;
                     pcb->estado = READY;
-
-                    //logs
-
+                    log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
+                    log_info(logger, "## (%d) Desalojado por fin de quantum", pcb->PID);
                     queue_push(cola_ready,pcb);
 
                     cpu->pcb_actual=NULL;
@@ -119,7 +118,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 int estado_ant=pcb->estado;
                 pcb->estado=EXIT;
 
-                //log
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de SUCCESS", pcb->PID);
 
                 mandar_mensaje_liberar_memoria(pcb->PID);
 
@@ -131,7 +130,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 break;
             }
 
-            case OP_IO_SLEEP: {
+            case SYSCALL_SLEEP: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 int offset = 0;
@@ -225,8 +224,7 @@ void manejar_conexion_cpu(int socket_cliente){
                     if(recurso->instancias < 0){
                         int estado_anterior = pcb->estado;
                         pcb->estado=BLOCKED;
-
-                        //logs
+                        log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
 
                         queue_push(recurso->cola_bloqueados,pcb);
 
@@ -238,7 +236,7 @@ void manejar_conexion_cpu(int socket_cliente){
                     }else{
                         recurso->duenio=pcb;
                         int respuesta = 1;
-                        //log
+                        log_info(logger, "## (%d) Toma el Mutex %s", pcb->PID, nombre_recurso);
                         send(socket_cliente,&respuesta,sizeof(int),0);
                     }
                 }else{
@@ -259,6 +257,8 @@ void manejar_conexion_cpu(int socket_cliente){
 
                 char* nombre_recurso=malloc(length_nombre);
                 memcpy(nombre_recurso,paquete->buffer->stream+offset,length_nombre);
+                
+                log_info(logger, "## (%d) Libera el Mutex %s", pcb->PID, nombre_recurso);
 
                 t_recurso* recurso = buscar_recurso(nombre_recurso);
 
@@ -291,7 +291,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 free(nombre_recurso);
                 break;
             }
-            case OP_MOTIVO_COMPACTACION:{
+            case MOTIVO_COMPACTACION:{
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 if(pcb != NULL) {
@@ -364,7 +364,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 }
                 break;
             }
-            case OP_IO_STDIN: {
+            case SYSCALL_STDIN: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 int offset = 0;
@@ -409,7 +409,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 free(nombre_io);
                 break;
             }
-            case OP_IO_STDOUT: {
+            case SYSCALL_STDOUT: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 int offset = 0;
