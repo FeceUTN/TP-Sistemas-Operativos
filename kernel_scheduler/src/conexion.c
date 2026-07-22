@@ -297,11 +297,15 @@ void manejar_conexion_cpu(int socket_cliente){
                 if(pcb != NULL) {
                     pcb->estado = READY;
                     log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
-            
+
                     pthread_mutex_lock(&mutex_cola_ready);
-                    list_add_in_index(cola_ready->elements, 0, pcb);
+                    if (nivel_cmn > 0){
+                        list_add_in_index(colas_multinivel->elements, 0, pcb);
+                    }else{
+                        list_add_in_index(cola_ready->elements, 0, pcb);
+                    }
                     pthread_mutex_unlock(&mutex_cola_ready);
-            
+                    
                     cpu->pcb_actual = NULL;
                     cpu->ocupada = false;
                     sem_post(&sem_desalojo_cpus); 
@@ -528,11 +532,11 @@ void manejar_conexion_io(int socket_cliente){
 
                 
                 t_io* io_actual = buscar_io_por_socket(socket_cliente);
-                t_peticion_io* peticion = obtener_peticion_activa(io_actual, pid_desbl);
 
-                if (peticion != NULL && io_actual->peticion_actual != NULL){
-                    solicitar_escritura_memoria(pid_desbl,io_actual->peticion_actual->direccion_fisica,tamanio,buffer_teclado);
-                    free(peticion);
+                if(io_actual != NULL && io_actual->peticion_actual != NULL){
+                    solicitar_escritura_memoria(pid_desbl, io_actual->peticion_actual->direccion_fisica, tamanio, buffer_teclado);
+                    free(io_actual->peticion_actual);
+                    io_actual->peticion_actual = NULL;
                 }
 
                 free(buffer_teclado);
@@ -659,22 +663,39 @@ void disparar_bsod(){
 //-------------------- AUXILIARES ----------------------
 
 t_pcb* buscar_pcb_global(int pid){
-    t_pcb* pcb= NULL;
+    t_pcb* pcb = NULL;
 
-    if(lista_blocked ==NULL || list_is_empty(lista_blocked)){
-        return NULL;
-    }
-
-    for(int i=0 ;i <list_size(lista_blocked);i++){
-        t_pcb* pcbX = list_get(lista_blocked,i);
-        if(pcbX->PID == pid){
-            pcb = pcbX;
-            list_remove(lista_blocked,i);
-            break;
+    pthread_mutex_lock(&mutex_lista_blocked);
+    if(lista_blocked != NULL && !list_is_empty(lista_blocked)){
+        for(int i=0 ; i < list_size(lista_blocked); i++){
+            t_pcb* pcbX = list_get(lista_blocked, i);
+            if(pcbX->PID == pid){
+                pcb = pcbX;
+                list_remove(lista_blocked, i);
+                pthread_mutex_unlock(&mutex_lista_blocked);
+                return pcb;
+            }
         }
     }
+    pthread_mutex_unlock(&mutex_lista_blocked);
+
+    pthread_mutex_lock(&mutex_lista_susp_block);
+    if(lista_susp_block != NULL && !list_is_empty(lista_susp_block)){
+        for(int i=0 ; i < list_size(lista_susp_block); i++){
+            t_pcb* pcbX = list_get(lista_susp_block, i);
+            if(pcbX->PID == pid){
+                pcb = pcbX;
+                list_remove(lista_susp_block, i);
+                pthread_mutex_unlock(&mutex_lista_susp_block);
+                return pcb;
+            }
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_susp_block);
+
     return pcb;
 }
+
 
 t_recurso* buscar_recurso(char* nombre_recurso){
     t_recurso* recurso = NULL;
@@ -780,15 +801,19 @@ t_io* buscar_io_activa_por_pid(uint32_t pid){
 }
 
 void desencolar_siguiente_peticion(t_io* io_actual){
-    if (io_actual != NULL) {
-        if (!queue_is_empty(io_actual->cola_peticiones)){
+    if(io_actual != NULL){
+        if(!queue_is_empty(io_actual->cola_peticiones)){
+            
             t_peticion_io* sig_peticion = queue_pop(io_actual->cola_peticiones);
             io_actual->peticion_actual = sig_peticion;
-            int op_code = (sig_peticion->unidades_de_trabajo > 0) ? OPIO_EXECUTE_PROC : OP_IO_STDIN;
-            enviar_pid_y_parametro(io_actual->socket,op_code,sig_peticion->pcb->PID,sig_peticion->unidades_de_trabajo);
             
-            free(sig_peticion);
-        } else {
+            if(sig_peticion->unidades_de_trabajo > 0){
+                enviar_pid_y_parametro(io_actual->socket, OPIO_EXECUTE_PROC, sig_peticion->pcb->PID, sig_peticion->unidades_de_trabajo);
+            }else{
+                enviar_pid_y_parametro(io_actual->socket, OP_IO_STDIN, sig_peticion->pcb->PID, sig_peticion->tamanio);
+            }
+
+        }else{
             io_actual->ocupada = false;
         }
     }

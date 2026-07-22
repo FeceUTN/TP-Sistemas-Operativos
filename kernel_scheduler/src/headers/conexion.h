@@ -18,7 +18,7 @@ extern t_list* lista_recursos;
 extern int respuesta_espacio_global;
 extern int respuesta_alloc;
 extern t_list* lista_procesos_global;
-int server_fd;
+extern int server_fd;
 
 extern sem_t sem_desalojo_cpus;
 extern sem_t sem_fin_compactacion;
@@ -30,18 +30,19 @@ typedef enum{
     SYS_INIT_PROC
 }t_codop_sys;
 typedef struct{
+    t_pcb* pcb;
+    int unidades_de_trabajo;
+    uint32_t direccion_fisica;
+    int tamanio;
+}t_peticion_io;
+
+typedef struct{
     int socket;
     char* nombre;
     bool ocupada;
     t_queue* cola_peticiones;
     t_peticion_io* peticion_actual;
 }t_io;
-typedef struct{
-    t_pcb* pcb;
-    int unidades_de_trabajo;
-    uint32_t direccion_fisica;
-    int tamanio;
-}t_peticion_io;
 typedef struct{
     char* nombre;
     int instancias;

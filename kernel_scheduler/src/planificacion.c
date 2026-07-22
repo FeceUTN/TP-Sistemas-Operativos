@@ -90,7 +90,6 @@ void* planificador_largo(){
 
 void* planificador_corto(){
     char* algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    int quantum_rr = config_get_int_value(config, "RR_QUANTUM");
 
     if(strcmp(algoritmo,"FIFO")==0){
         fifo();
@@ -428,17 +427,30 @@ void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
 
 void finalizar_operacion_io_y_ready(uint32_t pid){
     t_pcb* pcb = buscar_pcb_global(pid);
-    if (pcb != NULL) {
-        pcb->estado = READY;
-        log_info(logger, "## (%d) finalizó IO y pasa a READY", pcb->PID);
+    
+    if(pcb != NULL) {
+        if(pcb->estado == BLOCKED){
+            pcb->estado = READY;
+            log_info(logger, "## (%d) Pasa del estado BLOCKED al estado READY", pcb->PID);
+            log_info(logger, "## (%d) finalizó IO y pasa a READY", pcb->PID);
 
-        pthread_mutex_lock(&mutex_cola_ready);
-        if (nivel_cmn > 0) {
-            queue_push(colas_multinivel, pcb);
-        } else {
-            queue_push(cola_ready, pcb);
+            pthread_mutex_lock(&mutex_cola_ready);
+            if(nivel_cmn > 0){
+                queue_push(colas_multinivel, pcb);
+            }else{
+                queue_push(cola_ready, pcb);
+            }
+            pthread_mutex_unlock(&mutex_cola_ready);
+            sem_post(&sem_procesos_en_ready);
+            
+        }else if(pcb->estado == SUSP_BLOCKED){
+            pcb->estado = SUSP_READY;
+            log_info(logger, "## (%d) Pasa del estado SUSP_BLOCKED al estado SUSP_READY", pcb->PID);
+            log_info(logger, "## (%d) finalizó IO y pasa a SUSP. READY", pcb->PID);
+
+            pthread_mutex_lock(&mutex_lista_susp_ready);
+            list_add(lista_susp_ready, pcb);
+            pthread_mutex_unlock(&mutex_lista_susp_ready);
         }
-        pthread_mutex_unlock(&mutex_cola_ready);
-        sem_post(&sem_procesos_en_ready);
     }
 }
