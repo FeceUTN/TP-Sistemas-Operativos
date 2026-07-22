@@ -71,6 +71,10 @@ void* atender_cliente_nuevo(void* arg){
         log_info(logger, "## CPU %u Conectada", cpu_id);
         eliminar_paquete(paquete);
         resultado = manejoCPU(cliente_fd, cpu_id);
+        if(resultado < 0){
+            log_error(logger, "Error en la CPU id:%d", cpu_id);
+        return NULL;
+        }
         break;
 
     case MSTICK:
@@ -85,6 +89,10 @@ void* atender_cliente_nuevo(void* arg){
         fd_KScheduler = cliente_fd;
         log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", fd_KScheduler);
         resultado = manejoKScheduler(cliente_fd);
+        if(resultado < 0){
+            log_error(logger, "Error en Kernel Scheduler");
+        return NULL;
+        }
         break;
 
     case SWAP:
@@ -113,7 +121,7 @@ void* atender_cliente_nuevo(void* arg){
         close(cliente_fd);
         break;
     }
-    return NULL;
+    return NULL;    
 }
 
 int manejoKScheduler(int cliente_fd){

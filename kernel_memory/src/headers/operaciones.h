@@ -25,4 +25,6 @@ void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso);
 int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino);
 int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen);
 
+uint32_t traducir_direccion_logica(t_proceso* proc, uint32_t dir_logica, uint32_t tamanio);
+
 #endif
