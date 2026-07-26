@@ -2,7 +2,7 @@
 int crear_server(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
 
-    int server_fd = iniciar_servidor(puerto);
+    server_fd = iniciar_servidor(puerto);
     if(server_fd < 0){
         log_error(logger, "No se pudo iniciar el servidor");
         return -1;
@@ -27,7 +27,7 @@ int iniciar_conexion_kmem(char* ip, long puerto){
         log_error(logger,"Fallo en conexion con Kernel Memory");
         return -1;
     }
-    log_info(logger,"## Conectado a Kernel Memory, IP: %s ; PUERTO: %ld", ip, puerto);
+    log_info(logger, "## Conectado a Kernel Memory");
     return socket;
 }
 
@@ -63,10 +63,10 @@ void* atender_cliente(void* arg){
 void manejar_conexion_cpu(int socket_cliente){
     int cpu_id;
     int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL); //rev
-    //log
+    log_info(logger, "## CPU %d Conectada", cpu_id);
 
     if(bytes<0){
-        //log error
+        log_error(logger,"## NO SE PUDO CONECTAR CPU");
         return;
     }
 
@@ -80,7 +80,7 @@ void manejar_conexion_cpu(int socket_cliente){
         }
 
         switch(paquete->codigo_operacion){ //desempaquetar
-            case SYS_INIT_PROC:{
+            case SYSCALL_INIT_PROC:{
                 t_paquete_proceso* paquete_proc = desempaquetar_proceso(paquete);
                 gestionar_creacion_proceso(paquete_proc->path, paquete_proc->prioridad);
                 free(paquete_proc);
@@ -93,9 +93,8 @@ void manejar_conexion_cpu(int socket_cliente){
                 if(pcb!=NULL){
                     int estado_anterior=pcb->estado;
                     pcb->estado = READY;
-
-                    //logs
-
+                    log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
+                    log_info(logger, "## (%d) Desalojado por fin de quantum", pcb->PID);
                     queue_push(cola_ready,pcb);
 
                     cpu->pcb_actual=NULL;
@@ -119,7 +118,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 int estado_ant=pcb->estado;
                 pcb->estado=EXIT;
 
-                //log
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de SUCCESS", pcb->PID);
 
                 mandar_mensaje_liberar_memoria(pcb->PID);
 
@@ -127,11 +126,11 @@ void manejar_conexion_cpu(int socket_cliente){
                 free(pcb);
                 cpu->pcb_actual=NULL;
                 cpu->ocupada=false;
-                //post a cpus libres
+                sem_post(&cpus_libres);
                 break;
             }
 
-            case OP_IO_SLEEP: {
+            case SYSCALL_SLEEP: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 int offset = 0;
@@ -156,19 +155,11 @@ void manejar_conexion_cpu(int socket_cliente){
                     if(modulo_io->ocupada){
                         t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
                         peticion->pcb = pcb;
-                        peticion->unidades_trabajo = unidades_trabajo;
+                        peticion->unidades_de_trabajo = unidades_trabajo;
                         queue_push(modulo_io->cola_peticiones, peticion);
                     } else {
                         modulo_io->ocupada = true;
-                        
-                        t_buffer* buffer = malloc(sizeof(t_buffer));
-                        buffer->size = sizeof(uint32_t) + sizeof(int);
-                        buffer->stream = malloc(buffer->size);
-                        int offset_io = 0;
-                        memcpy(buffer->stream + offset_io, &(pcb->PID), sizeof(uint32_t));
-                        offset_io += sizeof(uint32_t);
-                        memcpy(buffer->stream + offset_io, &unidades_trabajo, sizeof(int));
-                        empaquetar(buffer, modulo_io->socket, OPIO_EXECUTE_PROC);
+                        enviar_pid_y_parametro(modulo_io->socket,OPIO_EXECUTE_PROC,pcb->PID,unidades_trabajo);
                     }
                 }
 
@@ -176,6 +167,41 @@ void manejar_conexion_cpu(int socket_cliente){
                 cpu->ocupada = false;
                 
                 free(nombre_io);
+                pthread_t hilo_timer;
+                uint32_t* pid_arg = malloc(sizeof(uint32_t));
+                *pid_arg = pcb->PID;
+                pthread_create(&hilo_timer, NULL, controlar_suspension, pid_arg);
+                pthread_detach(hilo_timer);
+
+                break;
+            }
+            case SYSCALL_MUTEX_CREATE: {
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                int offset = 0;
+                int length_nombre;
+                memcpy(&length_nombre, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+
+                char* nombre_recurso = malloc(length_nombre);
+                memcpy(nombre_recurso, paquete->buffer->stream + offset, length_nombre);
+
+    
+                t_recurso* recurso = buscar_recurso(nombre_recurso);
+
+                if (recurso == NULL) {
+                    t_recurso* nuevo_recurso = malloc(sizeof(t_recurso));
+                    nuevo_recurso->nombre = string_duplicate(nombre_recurso);
+                    nuevo_recurso->instancias = 1;
+                    nuevo_recurso->cola_bloqueados = queue_create();
+                    nuevo_recurso->duenio = NULL;
+
+                    list_add(lista_recursos, nuevo_recurso);
+                } 
+
+                free(nombre_recurso);
+                mandar_proc_a_cpu(pcb, cpu);
                 break;
             }
 
@@ -198,20 +224,19 @@ void manejar_conexion_cpu(int socket_cliente){
                     if(recurso->instancias < 0){
                         int estado_anterior = pcb->estado;
                         pcb->estado=BLOCKED;
-
-                        //logs
+                        log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
 
                         queue_push(recurso->cola_bloqueados,pcb);
 
                         cpu->pcb_actual=NULL;
                         cpu->ocupada=false;
                         aplicar_herencia_prioridad(recurso,pcb);
-                        //sem a cpu libres
+                        sem_post(&cpus_libres);
 
                     }else{
                         recurso->duenio=pcb;
                         int respuesta = 1;
-                        //log
+                        log_info(logger, "## (%d) Toma el Mutex %s", pcb->PID, nombre_recurso);
                         send(socket_cliente,&respuesta,sizeof(int),0);
                     }
                 }else{
@@ -232,6 +257,8 @@ void manejar_conexion_cpu(int socket_cliente){
 
                 char* nombre_recurso=malloc(length_nombre);
                 memcpy(nombre_recurso,paquete->buffer->stream+offset,length_nombre);
+                
+                log_info(logger, "## (%d) Libera el Mutex %s", pcb->PID, nombre_recurso);
 
                 t_recurso* recurso = buscar_recurso(nombre_recurso);
 
@@ -240,38 +267,200 @@ void manejar_conexion_cpu(int socket_cliente){
                     recurso->instancias++;
 
                     if(recurso->instancias <= 0){
-                    t_pcb* pcb_desb = queue_pop(recurso->cola_bloqueados);
+                        t_pcb* pcb_desb = queue_pop(recurso->cola_bloqueados);
 
                         if(pcb_desb != NULL){
-                            int estado_ant = pcb_desb->estado;
-                            pcb_desb->estado=READY;
+                            pcb_desb->estado = READY;
+                            log_info(logger, "## (%d) Pasa del estado BLOCKED al estado READY", pcb_desb->PID);
+                            recurso->duenio = pcb_desb;
 
-                            //log
-                            recurso->duenio=pcb;
-
-                            queue_push(cola_ready,pcb_desb);
-
-                            //sem
+                            pthread_mutex_lock(&mutex_cola_ready);
+                            if (nivel_cmn > 0) {
+                                queue_push(colas_multinivel, pcb_desb);
+                            } else {
+                                queue_push(cola_ready, pcb_desb);
+                            }
+                            pthread_mutex_unlock(&mutex_cola_ready);
+                            sem_post(&sem_procesos_en_ready); 
                         }
                     }
 
-                int respuesta = 1;
-                send(socket_cliente,&respuesta,sizeof(int),0);
-
+                    int respuesta = 1;
+                    send(socket_cliente,&respuesta,sizeof(int),0);
+                    
                 }else{
                     //error
                 }
                 free(nombre_recurso);
                 break;
             }
+            case MOTIVO_COMPACTACION:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                if(pcb != NULL) {
+                    pcb->estado = READY;
+                    log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
 
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    if (nivel_cmn > 0){
+                        list_add_in_index(colas_multinivel->elements, 0, pcb);
+                    }else{
+                        list_add_in_index(cola_ready->elements, 0, pcb);
+                    }
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                    
+                    cpu->pcb_actual = NULL;
+                    cpu->ocupada = false;
+                    sem_post(&sem_desalojo_cpus); 
+                }
+                break;
+            }
+            case SYSCALL_MEM_ALLOC:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+            
+                int offset = 0;
+                int id_segmento, tamanio;
+                memcpy(&id_segmento, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+                memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
+                
+                log_info(logger, "## (%d) Solicitó syscall: MEM_ALLOC", pcb->PID); 
+            
+                solicitar_creacion_segmento(pcb->PID,id_segmento,tamanio);
+                
+                sem_wait(&sem_respuesta_alloc); 
+            
+                if (respuesta_alloc == 1){
+                    mandar_proc_a_cpu(pcb, cpu);
+                    
+                } else if (respuesta_alloc == 2){ 
+                    //COmpactacion
+                    iniciar_desalojo_por_compactacion(cpu);
+
+                    int cpus_a_esperar = 0;
+                    pthread_mutex_lock(&mutex_lista_cpus);
+                    for(int i = 0; i < list_size(lista_cpus); i++) {
+                        t_cpu* aux = list_get(lista_cpus, i);
+                        if(aux->ocupada && aux->socket != cpu->socket) cpus_a_esperar++;
+                    }
+                    pthread_mutex_unlock(&mutex_lista_cpus);
+
+                    for(int i = 0; i < cpus_a_esperar; i++) sem_wait(&sem_desalojo_cpus);
+
+                    t_buffer* buffer_compactar = malloc(sizeof(t_buffer));
+                    buffer_compactar->size = 0; 
+                    buffer_compactar->stream = NULL;
+                    empaquetar(buffer_compactar, socket_conexion, 207);
+
+                    sem_wait(&sem_fin_compactacion);
+                    pthread_mutex_unlock(&mutex_planificacion_frenada);
+                    
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    int listos = queue_size(cola_ready);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                    for(int i=0; i<listos; i++) sem_post(&sem_procesos_en_ready);
+                    mandar_proc_a_cpu(pcb, cpu); 
+                    
+                } else {
+                    log_error(logger, "Out of Memory para el proceso %d", pcb->PID);
+                }
+                break;
+            }
+            case SYSCALL_STDIN: {
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                int offset = 0;
+
+                int length_nombre_io;
+                memcpy(&length_nombre_io, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+                char* nombre_io = malloc(length_nombre_io);
+                memcpy(nombre_io, paquete->buffer->stream + offset, length_nombre_io);
+                offset += length_nombre_io;
+                uint32_t dir_fisica;
+                memcpy(&dir_fisica, paquete->buffer->stream + offset, sizeof(uint32_t));
+                offset += sizeof(uint32_t);
+                int tamanio;
+                memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
+
+                log_info(logger, "## (%d) Solicitó syscall: STDIN", pcb->PID);
+
+                pcb->estado = BLOCKED;
+                list_add(lista_blocked, pcb);
+                log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
+
+                t_io* modulo_io = buscar_struct_io(nombre_io);
+                if(modulo_io != NULL) {
+                    t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
+                    peticion->pcb = pcb;
+                    peticion->direccion_fisica = dir_fisica;
+                    peticion->tamanio = tamanio;
+
+                    if(modulo_io->ocupada){
+                        queue_push(modulo_io->cola_peticiones, peticion);
+                    }else{
+                        modulo_io->ocupada = true;
+                        modulo_io->peticion_actual=peticion;
+                        enviar_pid_y_parametro(modulo_io->socket,OP_IO_STDIN, pcb->PID,tamanio);
+                    }
+                }
+                cpu->pcb_actual = NULL;
+                cpu->ocupada = false;
+                sem_post(&cpus_libres);
+
+                free(nombre_io);
+                break;
+            }
+            case SYSCALL_STDOUT: {
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+                int offset = 0;
+
+                int length_nombre_io;
+                memcpy(&length_nombre_io, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+                char* nombre_io = malloc(length_nombre_io);
+                memcpy(nombre_io, paquete->buffer->stream + offset, length_nombre_io);
+                offset += length_nombre_io;
+                uint32_t dir_fisica;
+                memcpy(&dir_fisica, paquete->buffer->stream + offset, sizeof(uint32_t));
+                offset += sizeof(uint32_t);
+                int tamanio;
+                memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
+
+                log_info(logger, "## (%d) Solicitó syscall: STDOUT", pcb->PID);
+
+                pcb->estado = BLOCKED;
+                list_add(lista_blocked, pcb);
+                log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
+
+                t_io* modulo_io = buscar_struct_io(nombre_io);
+                if (modulo_io != NULL) {
+                    t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
+                    peticion->pcb = pcb;
+                    peticion->direccion_fisica = dir_fisica;
+                    peticion->tamanio = tamanio;
+
+                    if (modulo_io->ocupada) {
+                        queue_push(modulo_io->cola_peticiones, peticion);
+                    } else {
+                        modulo_io->ocupada = true;
+                        solicitar_lectura_memoria(pcb->PID,dir_fisica,tamanio,OPKM_LECTURA_STDOUT);
+                    }
+                }
+                cpu->pcb_actual = NULL;
+                cpu->ocupada = false;
+                sem_post(&cpus_libres);
+
+                free(nombre_io);
+                break;
+            }
         }
             eliminar_paquete(paquete);
     }
-    
     close(socket_cliente);
 }
-
 
 void manejar_conexion_io(int socket_cliente){
     int tamaño_nombre;
@@ -285,6 +474,7 @@ void manejar_conexion_io(int socket_cliente){
     modulo_io->socket = socket_cliente;
     modulo_io->ocupada = false;
     modulo_io->cola_peticiones = queue_create();
+    modulo_io->peticion_actual=NULL;
     list_add(lista_ios, modulo_io);
 
     free(nombre_io);
@@ -320,7 +510,7 @@ void manejar_conexion_io(int socket_cliente){
                         int offset_io = 0;
                         memcpy(buffer->stream + offset_io, &(sig_peticion->pcb->PID), sizeof(uint32_t));
                         offset_io += sizeof(uint32_t);
-                        memcpy(buffer->stream + offset_io, &(sig_peticion->unidades_trabajo), sizeof(int));
+                        memcpy(buffer->stream + offset_io, &(sig_peticion->unidades_de_trabajo), sizeof(int));
                         empaquetar(buffer, io_actual->socket, OPIO_EXECUTE_PROC);
                         
                         free(sig_peticion);
@@ -330,10 +520,221 @@ void manejar_conexion_io(int socket_cliente){
                 }
                 break;
             }
+            case OP_IO_FIN_STDIN: {
+                uint32_t pid_desbl;
+                int offset = 0;
+                memcpy(&pid_desbl, paquete->buffer->stream + offset, sizeof(uint32_t));
+                offset += sizeof(uint32_t);
+
+                int tamanio;
+                memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
+                offset += sizeof(int);
+
+                void* buffer_teclado = malloc(tamanio);
+                memcpy(buffer_teclado, paquete->buffer->stream + offset, tamanio);
+
+                
+                t_io* io_actual = buscar_io_por_socket(socket_cliente);
+
+                if(io_actual != NULL && io_actual->peticion_actual != NULL){
+                    solicitar_escritura_memoria(pid_desbl, io_actual->peticion_actual->direccion_fisica, tamanio, buffer_teclado);
+                    free(io_actual->peticion_actual);
+                    io_actual->peticion_actual = NULL;
+                }
+
+                free(buffer_teclado);
+                desencolar_siguiente_peticion(io_actual);
+                break;
+            }
+            case OP_IO_FIN_STDOUT:{
+                uint32_t pid_desbl;
+                memcpy(&pid_desbl, paquete->buffer->stream, sizeof(uint32_t));
+                finalizar_operacion_io_y_ready(pid_desbl);
+                t_io* io_actual = buscar_io_por_socket(socket_cliente);
+                desencolar_siguiente_peticion(io_actual);
+                break;
+            }
         }
         eliminar_paquete(paquete);
     }
     close(socket_cliente);
+}
+
+void* escuchar_kernel_memory(void* arg){
+    int socket_memoria = *(int*)arg;
+    int cod_op;
+
+    log_info(logger, "Hilo escuchador de Kernel Memory iniciado.");
+
+    while (1) {
+        int bytes = recv(socket_memoria, &cod_op, sizeof(int), MSG_WAITALL);
+
+        if (bytes <= 0) {
+            log_error(logger, "Se perdió la conexión con Kernel Memory.");
+            disparar_bsod();
+            return NULL;
+        }
+
+        switch (cod_op) {
+            case OPKM_FIN_COMPACTACION:
+                log_info(logger, "## Fin de compactación");
+                sem_post(&sem_fin_compactacion); 
+                break;
+            case OPKM_NUEVO_STICK:
+                sem_post(&sem_eventos_memoria); 
+                break;
+            case OPKM_RESPUESTA_ESPACIO:
+                recv(socket_memoria, &respuesta_espacio_global, sizeof(int), MSG_WAITALL);
+                sem_post(&sem_respuesta_espacio); 
+                break;
+            case OPKM_RESPUESTA_ALLOC:
+                recv(socket_memoria, &respuesta_alloc, sizeof(int), MSG_WAITALL);
+                sem_post(&sem_respuesta_alloc);
+                break;
+            case OPKM_RESPUESTA_INIT:
+                recv(socket_memoria, &respuesta_init_proc, sizeof(int), MSG_WAITALL);
+                sem_post(&sem_respuesta_init_proc);
+                break;
+            case OPKM_RESPUESTA_LECTURA_STDOUT:{
+                uint32_t pid;
+                recv(socket_memoria, &pid, sizeof(uint32_t), MSG_WAITALL);
+                int tamanio;
+                recv(socket_memoria, &tamanio, sizeof(int), MSG_WAITALL);
+                
+                void* datos_leidos = malloc(tamanio);
+                recv(socket_memoria, datos_leidos, tamanio, MSG_WAITALL);
+
+                t_io* modulo_io = buscar_io_activa_por_pid(pid); 
+                if (modulo_io != NULL) {
+                    t_buffer* buffer_io = malloc(sizeof(t_buffer));
+                    buffer_io->size = sizeof(uint32_t) + sizeof(int) + tamanio;
+                    buffer_io->stream = malloc(buffer_io->size);
+
+                    int offset = 0;
+                    memcpy(buffer_io->stream + offset, &pid, sizeof(uint32_t));
+                    offset += sizeof(uint32_t);
+                    memcpy(buffer_io->stream + offset, &tamanio, sizeof(int));
+                    offset += sizeof(int);
+                    memcpy(buffer_io->stream + offset, datos_leidos, tamanio);
+
+                    empaquetar(buffer_io, modulo_io->socket, OP_IO_STDOUT_WRITE);
+                }
+                free(datos_leidos);
+                break;
+            }
+            case OPKM_RESPUESTA_WRITE_OK: {
+                uint32_t pid;
+                recv(socket_memoria, &pid, sizeof(uint32_t), MSG_WAITALL);
+                finalizar_operacion_io_y_ready(pid);
+                break;
+            }
+
+            default:
+                log_warning(logger, "Operación de Memoria recibida: %d", cod_op);
+                break;
+        }
+    }
+    return NULL;
+}
+
+void disparar_bsod(){
+    log_error(logger, "Se ha gatillado el Blue Screen of Death (BSOD)");
+
+    pthread_mutex_lock(&mutex_planificacion_frenada);
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    int cantidad_procesos = list_size(lista_procesos_global);
+    
+    for (int i = 0; i < cantidad_procesos; i++) {
+        t_pcb* pcb = list_get(lista_procesos_global, i);
+
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", pcb->PID);
+        
+        if (pcb->path) free(pcb->path);
+        free(pcb); 
+    }
+    
+    list_destroy(lista_procesos_global);
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
+
+    close(server_fd);
+    close(socket_conexion); 
+    log_error(logger, "## Kernel Scheduler apagado de forma segura por BSOD.");
+    exit(EXIT_FAILURE); 
+}
+
+
+//-------------------- AUXILIARES ----------------------
+
+t_pcb* buscar_pcb_global(int pid){
+    t_pcb* pcb = NULL;
+
+    pthread_mutex_lock(&mutex_lista_blocked);
+    if(lista_blocked != NULL && !list_is_empty(lista_blocked)){
+        for(int i=0 ; i < list_size(lista_blocked); i++){
+            t_pcb* pcbX = list_get(lista_blocked, i);
+            if(pcbX->PID == pid){
+                pcb = pcbX;
+                list_remove(lista_blocked, i);
+                pthread_mutex_unlock(&mutex_lista_blocked);
+                return pcb;
+            }
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_blocked);
+
+    pthread_mutex_lock(&mutex_lista_susp_block);
+    if(lista_susp_block != NULL && !list_is_empty(lista_susp_block)){
+        for(int i=0 ; i < list_size(lista_susp_block); i++){
+            t_pcb* pcbX = list_get(lista_susp_block, i);
+            if(pcbX->PID == pid){
+                pcb = pcbX;
+                list_remove(lista_susp_block, i);
+                pthread_mutex_unlock(&mutex_lista_susp_block);
+                return pcb;
+            }
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_susp_block);
+
+    return pcb;
+}
+
+
+t_recurso* buscar_recurso(char* nombre_recurso){
+    t_recurso* recurso = NULL;
+
+    if(lista_recursos !=NULL && !list_is_empty(lista_recursos)){
+        for(int i = 0; i<list_size(lista_recursos);i++){
+            t_recurso* recursoX = list_get(lista_recursos,i);
+            if(strcmp(recurso->nombre, nombre_recurso) == 0){
+                recurso = recursoX;
+                break;
+            }
+        }
+    }
+    return recurso;
+}
+
+t_io* buscar_struct_io(char* nombre_io){
+    if(lista_ios == NULL || list_is_empty(lista_ios)) return NULL;
+    for(int i = 0; i < list_size(lista_ios); i++){
+        t_io* modulo_io = list_get(lista_ios, i);
+        if(strcmp(modulo_io->nombre, nombre_io) == 0){
+            return modulo_io;
+        }
+    }
+    return NULL;
+}
+
+t_io* buscar_io_por_socket(int socket_buscado){
+    if(lista_ios == NULL || list_is_empty(lista_ios)) return NULL;
+    for(int i = 0; i < list_size(lista_ios); i++){
+        t_io* modulo_io = list_get(lista_ios, i);
+        if(modulo_io->socket == socket_buscado){
+            return modulo_io;
+        }
+    }
+    return NULL;
 }
 
 t_cpu* obtener_cpu(int socket_des){
@@ -362,39 +763,6 @@ int obtener_socket_io(char* nombre_io){
     return socket;
 }
 
-t_pcb* buscar_pcb_global(int pid){
-    t_pcb* pcb= NULL;
-
-    if(lista_blocked ==NULL || list_is_empty(lista_blocked)){
-        return NULL;
-    }
-
-    for(int i=0 ;i <list_size(lista_blocked);i++){
-        t_pcb* pcbX = list_get(lista_blocked,i);
-        if(pcbX->PID == pid){
-            pcb = pcbX;
-            list_remove(lista_blocked,i);
-            break;
-        }
-    }
-    return pcb;
-}
-
-t_recurso* buscar_recurso(char* nombre_recurso){
-    t_recurso* recurso = NULL;
-
-    if(lista_recursos !=NULL && !list_is_empty(lista_recursos)){
-        for(int i = 0; i<list_size(lista_recursos);i++){
-            t_recurso* recursoX = list_get(lista_recursos,i);
-            if(strcmp(recurso->nombre, nombre_recurso) == 0){
-                recurso = recursoX;
-                break;
-            }
-        }
-    }
-    return recurso;
-}
-
 void mandar_mensaje_liberar_memoria(uint32_t pid){
     t_buffer* buffer=malloc(sizeof(t_buffer));
     buffer->size=sizeof(uint32_t);
@@ -402,28 +770,6 @@ void mandar_mensaje_liberar_memoria(uint32_t pid){
 
     memcpy(buffer->stream,&pid,sizeof(uint32_t));
     empaquetar(buffer,socket_conexion,OPKM_MEM_LIBRE);
-}
-
-t_io* buscar_struct_io(char* nombre_io){
-    if(lista_ios == NULL || list_is_empty(lista_ios)) return NULL;
-    for(int i = 0; i < list_size(lista_ios); i++){
-        t_io* modulo_io = list_get(lista_ios, i);
-        if(strcmp(modulo_io->nombre, nombre_io) == 0){
-            return modulo_io;
-        }
-    }
-    return NULL;
-}
-
-t_io* buscar_io_por_socket(int socket_buscado){
-    if(lista_ios == NULL || list_is_empty(lista_ios)) return NULL;
-    for(int i = 0; i < list_size(lista_ios); i++){
-        t_io* modulo_io = list_get(lista_ios, i);
-        if(modulo_io->socket == socket_buscado){
-            return modulo_io;
-        }
-    }
-    return NULL;
 }
 
 void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){
@@ -445,3 +791,93 @@ void restaurar_prioridad(t_pcb* pcb){
     }
 }
 
+t_io* buscar_io_activa_por_pid(uint32_t pid){
+    pthread_mutex_lock(&mutex_lista_blocked);
+    for (int i = 0; i < list_size(lista_ios); i++) {
+        t_io* io = list_get(lista_ios, i);
+        if (io->ocupada && io->cola_peticiones != NULL) {
+            return io;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_blocked);
+    return NULL;
+}
+
+void desencolar_siguiente_peticion(t_io* io_actual){
+    if(io_actual != NULL){
+        if(!queue_is_empty(io_actual->cola_peticiones)){
+            
+            t_peticion_io* sig_peticion = queue_pop(io_actual->cola_peticiones);
+            io_actual->peticion_actual = sig_peticion;
+            
+            if(sig_peticion->unidades_de_trabajo > 0){
+                enviar_pid_y_parametro(io_actual->socket, OPIO_EXECUTE_PROC, sig_peticion->pcb->PID, sig_peticion->unidades_de_trabajo);
+            }else{
+                enviar_pid_y_parametro(io_actual->socket, OP_IO_STDIN, sig_peticion->pcb->PID, sig_peticion->tamanio);
+            }
+
+        }else{
+            io_actual->ocupada = false;
+        }
+    }
+}
+
+void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, void* datos){
+    t_buffer* buffer_mem = malloc(sizeof(t_buffer));
+    buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int) + tamanio;
+    buffer_mem->stream = malloc(buffer_mem->size);
+
+    int offset = 0;
+    memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t)); 
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t)); 
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int)); 
+    offset += sizeof(int);
+    memcpy(buffer_mem->stream + offset, datos, tamanio);
+
+    empaquetar(buffer_mem, socket_conexion, OPKM_WRITE);
+}
+
+void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, int op_code_lectura){
+    t_buffer* buffer_mem = malloc(sizeof(t_buffer));
+    buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int);
+    buffer_mem->stream = malloc(buffer_mem->size);
+    
+    int offset = 0;
+    memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t)); 
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t)); 
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
+    
+    empaquetar(buffer_mem, socket_conexion, op_code_lectura);
+}
+
+void enviar_pid_y_parametro(int socket_destino, int op_code, uint32_t pid, int parametro){
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->size = sizeof(uint32_t) + sizeof(int);
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    memcpy(buffer->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &parametro, sizeof(int));
+
+    empaquetar(buffer, socket_destino, op_code);
+}
+
+void solicitar_creacion_segmento(uint32_t pid, int id_segmento, int tamanio){
+    t_buffer* buffer_km = malloc(sizeof(t_buffer));
+    buffer_km->size = sizeof(uint32_t) + sizeof(int) * 2;
+    buffer_km->stream = malloc(buffer_km->size);
+
+    int offset = 0;
+    memcpy(buffer_km->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_km->stream + offset, &id_segmento, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer_km->stream + offset, &tamanio, sizeof(int));
+
+    empaquetar(buffer_km, socket_conexion, OPKM_CREAR_SEGMENTO);
+}

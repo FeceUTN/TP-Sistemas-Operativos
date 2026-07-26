@@ -2,7 +2,7 @@
 
 int main(int argc, char* argv[]) {
     if(argc<3){ 
-        printf("Error al iniciar Kernel Schedule, falta de argumentos");
+        printf("Error al iniciar Kernel Scheduler, falta de argumentos");
         return EXIT_FAILURE;
     }
 
@@ -10,20 +10,21 @@ int main(int argc, char* argv[]) {
     char* ruta_proceso=argv[2];
 
     inicializar_recursos(ruta_config);
+    inicializar_semaforos();
 
     server_fd = crear_server();
 
     int puerto = config_get_int_value(config,"PUERTO_KMEMORY");
-
-
     socket_conexion = iniciar_conexion_kmem(ip_kmem,puerto);
 
-    //iniciar plani largo con un hilo
-    pthread_t hilo_planilargo, hilo_planicorto;
+    pthread_t hilo_planilargo, hilo_planimediano, hilo_planicorto,hilo_escucha_memoria;
     pthread_create(&hilo_planilargo,NULL,planificador_largo,NULL);
     pthread_detach(hilo_planilargo);
+    pthread_create(&hilo_planimediano, NULL, planificador_mediano, NULL);
+    pthread_detach(hilo_planimediano);
     pthread_create(&hilo_planicorto,NULL,planificador_corto,NULL);
     pthread_detach(hilo_planicorto);
+    pthread_create(&hilo_escucha_memoria,NULL,escuchar_kernel_memory,&socket_conexion);
 
     crear_primer_proceso(ruta_proceso);
 
@@ -60,6 +61,17 @@ void inicializar_recursos(char* ruta_config){
     quantum_rr = config_get_int_value(config, "RR_QUANTUM");
     desalojo_colas = config_get_string_value(config, "QUEUE_PREEMPTION");
     tiempo_suspension = config_get_int_value(config, "SUSPENSION_TIMEOUT");
+
+    cola_new = queue_create();
+    cola_ready = queue_create();
+    colas_multinivel = queue_create();
+    lista_cpus = list_create();
+    lista_ios = list_create();
+    lista_blocked = list_create();
+    lista_recursos = list_create();
+    lista_susp_block = list_create();
+    lista_susp_ready = list_create();
+    lista_procesos_global = list_create();
     
     log_info(logger, "Recursos del Scheduler inicializados. Algoritmo principal: %s", algoritmo_planificacion);
 
@@ -74,9 +86,62 @@ void crear_primer_proceso(char* ruta){
     pcb->prioridad=0;
     pcb->prioridad_original=0;
 
-    //log
-    //mutex
-    queue_push(cola_new,pcb);
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    list_add(lista_procesos_global,pcb);
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
 
-    //sem al plani largo
+    log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
+
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    int length_path = strlen(ruta) + 1; // +1 para incluir el fin de cadena '\0'
+    buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    int pid_cero = 0;
+    memcpy(buffer->stream + offset, &pid_cero, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &length_path, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer->stream + offset, pcb->path, length_path);
+
+    empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
+
+    sem_wait(&sem_respuesta_init_proc); 
+
+    if(respuesta_init_proc != 1){
+        log_error(logger, "Kernel Memory rechazó la inicialización del proceso inicial (PID 0)");
+        if(pcb->path) free(pcb->path);
+        free(pcb);
+        return;
+    }
+
+    pthread_mutex_lock(&mutex_cola_new);
+    queue_push(cola_new, pcb);
+    pthread_mutex_unlock(&mutex_cola_new);
+
+    sem_post(&sem_procesos_en_new);
+}
+
+void inicializar_semaforos() {
+    pthread_mutex_init(&mutex_lista_blocked, NULL);
+    pthread_mutex_init(&mutex_lista_susp_block, NULL);
+    pthread_mutex_init(&mutex_lista_susp_ready, NULL);
+    pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_new, NULL);
+    pthread_mutex_init(&mutex_pid_counter, NULL);
+    pthread_mutex_init(&mutex_lista_cpus, NULL);
+    pthread_mutex_init(&mutex_lista_procesos_global,NULL);
+    pthread_mutex_init(&mutex_planificacion_frenada,NULL);
+
+    sem_init(&sem_eventos_memoria, 0, 0); 
+    sem_init(&sem_procesos_en_ready, 0, 0); 
+    sem_init(&sem_respuesta_espacio, 0, 0);
+    sem_init(&sem_respuesta_alloc, 0, 0);   
+    sem_init(&sem_procesos_en_new, 0, 0);   
+    sem_init(&cpus_libres, 0, 0);
+    sem_init(&sem_desalojo_cpus,0,0);
+    sem_init(&sem_fin_compactacion,0,0);
+
+    log_info(logger, "Sincronización (Mutex y Semáforos) inicializada correctamente.");
 }

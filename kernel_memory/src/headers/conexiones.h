@@ -24,11 +24,7 @@ void manejoServer(int server_fd);
 void* atender_cliente_nuevo(void* arg);
 int manejoKScheduler(int cliente_fd);
 int manejoMStick(int cliente_fd, uint32_t tamanio_stick);
-int manejoCPU(int cliente_fd);
+int manejoCPU(int cliente_fd, uint32_t cpu_id);
 int manejoSwap(int cliente_fd);
-void notificar_stick_KScheduler(uint32_t tamanio_stick);
-int solicitar_compactacion_KScheduler(void);
-void notificar_fin_compactacion_KScheduler(void);
-void notificar_memoria_corrupta(void);
 
 #endif

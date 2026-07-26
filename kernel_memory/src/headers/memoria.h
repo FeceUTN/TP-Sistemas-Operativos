@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include "headers/main.h"
 #include "utils/headers/cod_ops.h"
 #include "utils/headers/serializacion.h"
@@ -41,6 +42,7 @@ typedef struct {
     uint32_t base;
     uint32_t tamanio;
 } t_hueco;
+
 typedef struct {
     int fd;
     uint32_t tamanio_bloque;
@@ -67,6 +69,7 @@ void agregar_proceso(t_proceso* proc);
 uint32_t memoria_total_disponible();
 int hay_espacio_total(uint32_t tamanio);
 
+t_proceso* crear_proceso(uint32_t pid, char* path);
 t_proceso* obtener_proceso(uint32_t pid);
 t_contexto* crear_contexto();
 int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio);

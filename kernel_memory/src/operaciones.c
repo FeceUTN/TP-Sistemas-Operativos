@@ -33,32 +33,47 @@ int cargarInstrucciones(t_proceso* proc) {
     return 0;
 }
 
-char* obtenerInstruccion(t_proceso* proc){
-    if (proc != NULL && proc->contexto->PC < proc->cant_instrucciones) {
-        return proc->instrucciones[proc->contexto->PC];
+char* obtenerInstruccion(t_proceso* proc, uint32_t pc){
+    if (proc != NULL && pc < proc->cant_instrucciones) {
+        return proc->instrucciones[pc];
     }
     return NULL;
 }
 
-void enviar_instrucciones_proceso(int cliente_fd, t_proceso* proceso, int cod_op) {
-    uint32_t tamanio_total = sizeof(uint32_t);
-
-    for (int i = 0; i < proceso->cant_instrucciones; i++) {
-        tamanio_total += sizeof(uint32_t) + strlen(proceso->instrucciones[i]) + 1;
+void enviar_instruccion_proceso(int cliente_fd, t_proceso* proceso, uint32_t pc) {
+    char* instruccion = obtenerInstruccion(proceso, pc);
+    
+    int resultado;
+    uint32_t len;
+    
+    if (instruccion == NULL) {
+        resultado = -1;
+        len = 0;
+    } else {
+        resultado = 0;
+        len = strlen(instruccion) + 1;
     }
 
+    long instruction_delay = config_get_long_value(config, "INSTRUCTION_DELAY");
+    if (instruction_delay > 0) {
+        usleep((unsigned int)instruction_delay * 1000);
+    }
+
+    uint32_t tamanio_total = sizeof(int) + sizeof(uint32_t) + (resultado == 0 ? len : 0);
     t_buffer* buffer = crear_buffer(tamanio_total);
 
-    uint32_t cantidad = (uint32_t) proceso->cant_instrucciones;
-    agregar_a_buffer(buffer, &cantidad, sizeof(uint32_t));
-
-    for (int i = 0; i < proceso->cant_instrucciones; i++) {
-        uint32_t len = strlen(proceso->instrucciones[i]) + 1;
-        agregar_a_buffer(buffer, &len, sizeof(uint32_t));
-        agregar_a_buffer(buffer, proceso->instrucciones[i], len);
+    agregar_a_buffer(buffer, &resultado, sizeof(int));
+    agregar_a_buffer(buffer, &len, sizeof(uint32_t));
+    if (resultado == 0) {
+        agregar_a_buffer(buffer, instruccion, len);
     }
 
-    empaquetar(buffer, cliente_fd, cod_op);
+    empaquetar(buffer, cliente_fd, OP_FETCH_INSTRUCCION);
+
+    if (resultado == 0) {
+        log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", 
+                 proceso->PID, pc, instruccion);
+    }
 }
 
 void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso) {
@@ -92,7 +107,7 @@ void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso) {
     agregar_a_buffer(buf, &ctx->DI, sizeof(uint32_t));
  
     agregar_a_buffer(buf, &num_segs, sizeof(uint32_t));
-    for (uint32_t i = 0; i < num_segs; i++) { //TODO: Verificar si deberia enviarse la tabla de segmentos a cpu
+    for (uint32_t i = 0; i < num_segs; i++) {
         t_segmento* seg = list_get(ctx->tabla_segmentos, i);
         agregar_a_buffer(buf, &seg->id, sizeof(uint32_t));
         agregar_a_buffer(buf, &seg->base, sizeof(uint32_t));
@@ -140,19 +155,19 @@ void actualizar_contexto_proceso(t_proceso* proceso, void* datos_contexto) {
 
 
 uint32_t traducir_direccion_logica(t_proceso* proc, uint32_t dir_logica, uint32_t tamanio) {
-    if (proc == NULL || proc->contexto == NULL) return -1;
+    if (proc == NULL || proc->contexto == NULL) return UINT32_MAX;
  
     uint32_t offset = 0;
     for (int i = 0; i < list_size(proc->contexto->tabla_segmentos); i++) {
         t_segmento* seg = list_get(proc->contexto->tabla_segmentos, i);
         if (dir_logica >= offset && dir_logica < offset + seg->limite) {
             uint32_t offset_en_seg = dir_logica - offset;
-            if (offset_en_seg + tamanio > seg->limite) return -1;
+            if (offset_en_seg + tamanio > seg->limite) return UINT32_MAX;
             return seg->base + offset_en_seg;
         }
         offset += seg->limite;
     }
-    return -1;
+    return UINT32_MAX;
 }
 
 int lectura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_destino) {
@@ -162,7 +177,7 @@ int lectura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_d
     uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
     if (dir_fisica == UINT32_MAX) return -1;
  
-    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
+    log_info(logger, "## PID: %u - Lectura - Dir. Fisica: %u - Tamanio: %zu", pid, dir_fisica, size);
  
     return leer_de_sticks(dir_fisica, size, buffer_destino);
 
@@ -175,13 +190,11 @@ int escritura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer
     uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
     if (dir_fisica == UINT32_MAX) return -1;
  
-    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
+    log_info(logger, "## PID: %u - Escritura - Dir. Fisica: %u - Tamanio: %zu", pid, dir_fisica, size);
  
     return escribir_en_sticks(dir_fisica, size, buffer_origen);
 }
 
-/*Retorna el stick que contiene dir y pone en *offset_local el desplazamiento dentro de ese stick.
-Retorna NULL si ninguno la contiene.*/
 static t_memory_stick* stick_para_dir(uint32_t dir, uint32_t* offset_local) {
     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
         t_memory_stick* s = list_get(lista_memory_sticks, i);
@@ -203,7 +216,7 @@ int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino) {
         uint32_t offset_local;
         t_memory_stick* stick = stick_para_dir(dir_fisica + (uint32_t)leido, &offset_local);
         if (stick == NULL) {
-            log_error(logger, "Dirección física %u fuera de rango", dir_fisica + (uint32_t)leido);
+            log_error(logger, "Direccion fisica %u fuera de rango", dir_fisica + (uint32_t)leido);
             return -1;
         }
  
@@ -237,7 +250,7 @@ int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen) {
         uint32_t offset_local;
         t_memory_stick* stick = stick_para_dir(dir_fisica + (uint32_t)escrito, &offset_local);
         if (stick == NULL) {
-            log_error(logger, "Dirección física %u fuera de rango", dir_fisica + (uint32_t)escrito);
+            log_error(logger, "Direccion fisica %u fuera de rango", dir_fisica + (uint32_t)escrito);
             return -1;
         }
  
