@@ -126,7 +126,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 free(pcb);
                 cpu->pcb_actual=NULL;
                 cpu->ocupada=false;
-                //post a cpus libres
+                sem_post(&cpus_libres);
                 break;
             }
 
@@ -231,7 +231,7 @@ void manejar_conexion_cpu(int socket_cliente){
                         cpu->pcb_actual=NULL;
                         cpu->ocupada=false;
                         aplicar_herencia_prioridad(recurso,pcb);
-                        //sem a cpu libres
+                        sem_post(&cpus_libres);
 
                     }else{
                         recurso->duenio=pcb;
@@ -267,24 +267,27 @@ void manejar_conexion_cpu(int socket_cliente){
                     recurso->instancias++;
 
                     if(recurso->instancias <= 0){
-                    t_pcb* pcb_desb = queue_pop(recurso->cola_bloqueados);
+                        t_pcb* pcb_desb = queue_pop(recurso->cola_bloqueados);
 
                         if(pcb_desb != NULL){
-                            int estado_ant = pcb_desb->estado;
-                            pcb_desb->estado=READY;
+                            pcb_desb->estado = READY;
+                            log_info(logger, "## (%d) Pasa del estado BLOCKED al estado READY", pcb_desb->PID);
+                            recurso->duenio = pcb_desb;
 
-                            //log
-                            recurso->duenio=pcb;
-
-                            queue_push(cola_ready,pcb_desb);
-
-                            //sem
+                            pthread_mutex_lock(&mutex_cola_ready);
+                            if (nivel_cmn > 0) {
+                                queue_push(colas_multinivel, pcb_desb);
+                            } else {
+                                queue_push(cola_ready, pcb_desb);
+                            }
+                            pthread_mutex_unlock(&mutex_cola_ready);
+                            sem_post(&sem_procesos_en_ready); 
                         }
                     }
 
-                int respuesta = 1;
-                send(socket_cliente,&respuesta,sizeof(int),0);
-
+                    int respuesta = 1;
+                    send(socket_cliente,&respuesta,sizeof(int),0);
+                    
                 }else{
                     //error
                 }
