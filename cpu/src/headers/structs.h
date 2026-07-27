@@ -19,10 +19,19 @@ typedef struct {
     uint32_t di;
 } cpu_registros_t;
 
+//Entrada de la tabla de segmentos (la misma info que maneja Kernel Memory)
+typedef struct {
+    uint32_t id;
+    uint32_t base;
+    uint32_t limite;
+} cpu_segmento_t;
+
 //Contexto para devolver
 typedef struct{
     uint32_t pid;
     cpu_registros_t registros;
+    cpu_segmento_t* segmentos;
+    uint32_t cant_segmentos;
 }contexto_ejecucion_t;
 
 #define MAX_ARGUMENTOS 3
@@ -64,6 +73,7 @@ typedef enum {
     RESULTADO_SYSCALL,
     RESULTADO_EXIT,
     RESULTADO_PC_MODIFICADO,
+    RESULTADO_SEG_FAULT,
 } resultado_ejecucion;
 
 //en caso de syscall 
@@ -79,11 +89,12 @@ typedef struct {
     
     char* cpu_id;                      
 
-    int fd_dispatch; // socket para operaciones              
-    int fd_interrupt;// socket para interrupciones          
-    int fd_kernel_memory;               
+    int fd_dispatch;
+    int fd_interrupt;
+    int fd_kernel_memory;
 
-//contexto del proceso actualmente en ejecución 
+    uint32_t segment_max_size;
+
     contexto_ejecucion_t contexto;
     bool ejecutando;                    
     bool interrupt_pendiente;           

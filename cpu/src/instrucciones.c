@@ -2,10 +2,18 @@
 #include "headers/registros.h"
 #include "headers/logs.h"
 #include "headers/serializacion.h"
+#include "headers/mmu.h"
 #include <utils/headers/serializacion.h>
 #include <utils/headers/cod_ops.h>
 #include <stdlib.h>
 #include <string.h>
+
+static uint32_t valor_para_log(const void* datos, uint32_t tamanio) {
+    uint32_t valor = 0;
+    uint32_t n = tamanio < sizeof(valor) ? tamanio : sizeof(valor);
+    memcpy(&valor, datos, n);
+    return valor;
+}
 
 
 static void preparar_syscall(cpu_state_t* cpu, int tipo, instruccion_t* inst) {
@@ -66,79 +74,129 @@ static resultado_ejecucion exec_jnz(cpu_state_t* cpu, instruccion_t* inst) {
 }
 
 
+/* MOV_IN (Registro Datos): lee de la dirección lógica en SI y guarda en "reg". */
 static resultado_ejecucion exec_mov_in(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
     const char* reg = inst->args[0];
-    uint32_t direccion = (uint32_t)atoi(inst->args[1]);
+    uint32_t dir_logica = cpu->contexto.registros.si;
+    uint32_t tamanio = registro_es_8bits(reg) ? 1 : 4;
+
+    uint32_t dir_fisica;
+    if (!mmu_traducir_direccion(cpu, dir_logica, tamanio, &dir_fisica, logger)) {
+        return RESULTADO_SEG_FAULT;
+    }
 
     t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, cpu->contexto.pid);
-    buffer_agregar_uint32(buf, direccion);
-    buffer_agregar_uint32(buf, 4); /* tamaño: 4 bytes (32 bits) */
+    buffer_agregar_uint32(buf, dir_fisica);
+    buffer_agregar_uint32(buf, tamanio);
     empaquetar(buf, cpu->fd_kernel_memory, OP_MEMORY_READ);
 
     t_paquete* resp = recibir_paquete(cpu->fd_kernel_memory);
     uint32_t valor = 0;
-    if (resp && resp->codigo_operacion == OP_MEMORY_READ_OK && resp->buffer->size > 0) {
-        valor = buffer_leer_uint32(resp->buffer);
+    if (resp && resp->codigo_operacion == OP_MEMORY_READ_OK) {
+        int resultado_km;
+        leer_de_buffer(resp->buffer, &resultado_km, sizeof(int));
+        if (resultado_km == 0) {
+            uint8_t bytes[4] = {0};
+            leer_de_buffer(resp->buffer, bytes, tamanio);
+            memcpy(&valor, bytes, tamanio);
+        } else {
+            log_error(logger, "PID: %u - Error al leer dirección física %u en Kernel Memory",
+                      cpu->contexto.pid, dir_fisica);
+        }
     }
     if (resp) eliminar_paquete(resp);
 
     registro_set_valor(&cpu->contexto.registros, reg, valor);
-    log_lectura_memoria(logger, cpu->contexto.pid, direccion, valor);
+    log_lectura_memoria(logger, cpu->contexto.pid, dir_fisica, valor);
 
     return RESULTADO_CONTINUAR;
 }
 
 
+/* MOV_OUT (Registro Datos): lee "reg" y lo escribe en la dirección lógica en DI. */
 static resultado_ejecucion exec_mov_out(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
-    uint32_t direccion = (uint32_t)atoi(inst->args[0]);
-    const char* reg = inst->args[1];
+    const char* reg = inst->args[0];
     bool ok;
     uint32_t valor = registro_obtener_valor(&cpu->contexto.registros, reg, &ok);
 
+    uint32_t dir_logica = cpu->contexto.registros.di;
+    uint32_t tamanio = registro_es_8bits(reg) ? 1 : 4;
+
+    uint32_t dir_fisica;
+    if (!mmu_traducir_direccion(cpu, dir_logica, tamanio, &dir_fisica, logger)) {
+        return RESULTADO_SEG_FAULT;
+    }
+
     t_buffer* buf = crear_buffer_dinamico();
     buffer_agregar_uint32(buf, cpu->contexto.pid);
-    buffer_agregar_uint32(buf, direccion);
-    buffer_agregar_uint32(buf, valor);
+    buffer_agregar_uint32(buf, dir_fisica);
+    buffer_agregar_uint32(buf, tamanio);
+    agregar_a_buffer(buf, &valor, tamanio);
     empaquetar(buf, cpu->fd_kernel_memory, OP_MEMORY_WRITE);
 
     t_paquete* resp = recibir_paquete(cpu->fd_kernel_memory);
     if (resp) eliminar_paquete(resp);
 
-    log_escritura_memoria(logger, cpu->contexto.pid, direccion, valor);
+    log_escritura_memoria(logger, cpu->contexto.pid, dir_fisica, valor);
 
     return RESULTADO_CONTINUAR;
 }
 
 
+/* COPY_MEM (Registro Tamaño): copia "tamanio" bytes desde la dirección lógica
+ * en SI hacia la dirección lógica en DI. Si cualquiera de las dos direcciones
+ * no traduce (o el rango no entra en su segmento), es Segmentation Fault y no
+ * se llega a pedir nada a Kernel Memory. */
 static resultado_ejecucion exec_copy_mem(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
-    uint32_t dir_dest = (uint32_t)atoi(inst->args[0]);
-    uint32_t dir_orig = (uint32_t)atoi(inst->args[1]);
+    bool ok;
+    uint32_t tamanio = registro_obtener_valor(&cpu->contexto.registros, inst->args[0], &ok);
+
+    uint32_t dir_logica_origen = cpu->contexto.registros.si;
+    uint32_t dir_logica_destino = cpu->contexto.registros.di;
+
+    uint32_t dir_fisica_origen, dir_fisica_destino;
+    if (!mmu_traducir_direccion(cpu, dir_logica_origen, tamanio, &dir_fisica_origen, logger)) {
+        return RESULTADO_SEG_FAULT;
+    }
+    if (!mmu_traducir_direccion(cpu, dir_logica_destino, tamanio, &dir_fisica_destino, logger)) {
+        return RESULTADO_SEG_FAULT;
+    }
+
+    void* datos = calloc(1, tamanio);
 
     t_buffer* buf_read = crear_buffer_dinamico();
     buffer_agregar_uint32(buf_read, cpu->contexto.pid);
-    buffer_agregar_uint32(buf_read, dir_orig);
-    buffer_agregar_uint32(buf_read, 4);
+    buffer_agregar_uint32(buf_read, dir_fisica_origen);
+    buffer_agregar_uint32(buf_read, tamanio);
     empaquetar(buf_read, cpu->fd_kernel_memory, OP_MEMORY_READ);
 
     t_paquete* resp_read = recibir_paquete(cpu->fd_kernel_memory);
-    uint32_t valor = 0;
-    if (resp_read && resp_read->codigo_operacion == OP_MEMORY_READ_OK && resp_read->buffer->size > 0) {
-        valor = buffer_leer_uint32(resp_read->buffer);
+    if (resp_read && resp_read->codigo_operacion == OP_MEMORY_READ_OK) {
+        int resultado_km;
+        leer_de_buffer(resp_read->buffer, &resultado_km, sizeof(int));
+        if (resultado_km == 0) {
+            leer_de_buffer(resp_read->buffer, datos, tamanio);
+        } else {
+            log_error(logger, "PID: %u - Error al leer dirección física %u en Kernel Memory",
+                      cpu->contexto.pid, dir_fisica_origen);
+        }
     }
     if (resp_read) eliminar_paquete(resp_read);
-    log_lectura_memoria(logger, cpu->contexto.pid, dir_orig, valor);
+    log_lectura_memoria(logger, cpu->contexto.pid, dir_fisica_origen, valor_para_log(datos, tamanio));
 
     t_buffer* buf_write = crear_buffer_dinamico();
     buffer_agregar_uint32(buf_write, cpu->contexto.pid);
-    buffer_agregar_uint32(buf_write, dir_dest);
-    buffer_agregar_uint32(buf_write, valor);
+    buffer_agregar_uint32(buf_write, dir_fisica_destino);
+    buffer_agregar_uint32(buf_write, tamanio);
+    agregar_a_buffer(buf_write, datos, tamanio);
     empaquetar(buf_write, cpu->fd_kernel_memory, OP_MEMORY_WRITE);
 
     t_paquete* resp_write = recibir_paquete(cpu->fd_kernel_memory);
     if (resp_write) eliminar_paquete(resp_write);
-    log_escritura_memoria(logger, cpu->contexto.pid, dir_dest, valor);
+    log_escritura_memoria(logger, cpu->contexto.pid, dir_fisica_destino, valor_para_log(datos, tamanio));
 
+    free(datos);
     return RESULTADO_CONTINUAR;
 }
 

@@ -12,6 +12,31 @@
 #include <unistd.h>
 
 
+// Pide a Kernel Memory el SEGMENT_MAX_SIZE configurado. La CPU lo necesita
+static int cpu_pedir_segment_max_size(cpu_state_t* cpu, t_log* logger) {
+    t_buffer* buf = crear_buffer_dinamico();
+    empaquetar(buf, cpu->fd_kernel_memory, OP_GET_SEGMENT_SIZE);
+
+    t_paquete* resp = recibir_paquete(cpu->fd_kernel_memory);
+    if (!resp) {
+        log_error(logger, "No se pudo obtener SEGMENT_MAX_SIZE de Kernel Memory");
+        return -1;
+    }
+
+    if (resp->codigo_operacion != OP_SEGMENT_SIZE_RESPONSE) {
+        log_error(logger, "Opcode inesperado %d al pedir SEGMENT_MAX_SIZE",
+                  resp->codigo_operacion);
+        eliminar_paquete(resp);
+        return -1;
+    }
+
+    cpu->segment_max_size = buffer_leer_uint32(resp->buffer);
+    eliminar_paquete(resp);
+
+    log_info(logger, "SEGMENT_MAX_SIZE recibido de Kernel Memory: %u", cpu->segment_max_size);
+    return 0;
+}
+
 int cpu_inicializar(cpu_state_t* cpu, t_config* config, t_log* logger, const char* cpu_id) {
     memset(cpu, 0, sizeof(cpu_state_t));
 
@@ -27,9 +52,11 @@ int cpu_inicializar(cpu_state_t* cpu, t_config* config, t_log* logger, const cha
     cpu->fd_interrupt = conectar_interrupt(config, logger, id_numerico);
     if (cpu->fd_interrupt < 0) return -1;
 
-    // Conexión al Kernel Memory (sin handshake)
+    // Conexión al Kernel Memory (con handshake CPU)
     cpu->fd_kernel_memory = conectar_kernel_memory(config, logger);
     if (cpu->fd_kernel_memory < 0) return -1;
+
+    if (cpu_pedir_segment_max_size(cpu, logger) < 0) return -1;
 
     // Inicializar interrupciones
     interrupts_inicializar(cpu);
@@ -122,5 +149,6 @@ void cpu_destruir(cpu_state_t* cpu) {
     if (cpu->fd_interrupt > 0) close(cpu->fd_interrupt);
     if (cpu->fd_kernel_memory > 0) close(cpu->fd_kernel_memory);
 
+    free(cpu->contexto.segmentos);
     free(cpu->cpu_id);
 }
