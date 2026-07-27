@@ -91,7 +91,6 @@ void manejar_conexion_cpu(int socket_cliente){
                 t_cpu* cpu=obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 if(pcb!=NULL){
-                    int estado_anterior=pcb->estado;
                     pcb->estado = READY;
                     log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
                     log_info(logger, "## (%d) Desalojado por fin de quantum", pcb->PID);
@@ -115,7 +114,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     //error
                 }
 
-                int estado_ant=pcb->estado;
                 pcb->estado=EXIT;
 
                 log_info(logger, "## (%d) finalizó su ejecución con motivo de SUCCESS", pcb->PID);
@@ -222,7 +220,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     recurso->instancias--;
 
                     if(recurso->instancias < 0){
-                        int estado_anterior = pcb->estado;
                         pcb->estado=BLOCKED;
                         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
 

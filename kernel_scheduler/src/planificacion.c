@@ -335,7 +335,6 @@ t_cpu* elegir_cpu_libre(){
 
 void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     cpu->pcb_actual=pcb;
-    int estado_anterior = pcb->estado;
     pcb->estado = EXEC;
     log_info(logger, "## (%d) Pasa del estado READY al estado EXEC", pcb->PID);
 

@@ -123,7 +123,7 @@ void crear_primer_proceso(char* ruta){
     sem_post(&sem_procesos_en_new);
 }
 
-void inicializar_semaforos() {
+void inicializar_semaforos(){
     pthread_mutex_init(&mutex_lista_blocked, NULL);
     pthread_mutex_init(&mutex_lista_susp_block, NULL);
     pthread_mutex_init(&mutex_lista_susp_ready, NULL);

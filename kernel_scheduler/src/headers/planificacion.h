@@ -4,8 +4,10 @@
 #include<commons/collections/queue.h>
 #include"utils/headers/serializacion.h"
 #include"utils/headers/cod_ops.h"
+#include"utils/headers/estructuras.h"
 #include<pthread.h>
 #include<semaphore.h>
+#include"headers/conexion.h"
 
 extern int pid_counter;
 extern t_queue* cola_new;
@@ -48,36 +50,6 @@ extern sem_t sem_procesos_en_new;
 extern sem_t cpus_libres;
 extern sem_t sem_respuesta_init_proc;
 
-typedef enum{
-    NEW = 0,
-    READY,
-    EXEC,
-    BLOCKED,
-    SUSP_BLOCKED,
-    SUSP_READY,
-    EXIT
-}Estado;
-
-typedef struct{
-    int PID;
-    int prioridad;
-    char* path;
-    Estado estado;
-    int prioridad_original;
-    time_t momento_suspension;
-}t_pcb;
-
-typedef struct{
-    int cpu_id;
-    int socket;
-    bool ocupada;
-    t_pcb* pcb_actual;
-}t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar
-
-typedef struct{
-    t_cpu* cpu;
-    int pid;
-}t_args_timer;
 
 void gestionar_creacion_proceso(char* path_proceso, int prioridad);
 void* planificador_largo();
