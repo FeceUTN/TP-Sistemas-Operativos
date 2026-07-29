@@ -90,7 +90,7 @@ void crear_primer_proceso(char* ruta){
     list_add(lista_procesos_global,pcb);
     pthread_mutex_unlock(&mutex_lista_procesos_global);
 
-    log_info(logger, "## (%d) Se crea el proceso Estado: NEW", pcb->PID);
+    log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", pcb->PID);
 
     t_buffer* buffer = malloc(sizeof(t_buffer));
     int length_path = strlen(ruta) + 1; // +1 para incluir el fin de cadena '\0'
