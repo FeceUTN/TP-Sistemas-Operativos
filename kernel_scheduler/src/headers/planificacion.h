@@ -63,7 +63,7 @@ void cmn();
 t_cpu* elegir_cpu_libre();
 void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu);
 void* correr_quantum(void* arg);
-bool intentar_desalojo_por_prioridad(int prioridad_entrante);
+bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante);
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out);
 bool ordenar_por_prioridad_y_tiempo(void* a, void* b);
 void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante);

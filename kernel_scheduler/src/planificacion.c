@@ -364,12 +364,13 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
         return false;
     }
 
+    if(pcb_entrante == NULL) return false;
     t_cpu* cpu_a_desalojar = NULL;
-    int prioridad_mas_baja = pcb_entrante->prioridad; 
- 
-    for (int i = 0; i < list_size(lista_cpus); i++) {
+    int prioridad_mas_baja = pcb_entrante->prioridad;
+
+    for (int i = 0; i < list_size(lista_cpus); i++){
         t_cpu* cpu = list_get(lista_cpus, i);
-        if (cpu->ocupada && cpu->pcb_actual != NULL) {
+        if (cpu->ocupada && cpu->pcb_actual != NULL){
             if (cpu->pcb_actual->prioridad > prioridad_mas_baja) {
                 prioridad_mas_baja = cpu->pcb_actual->prioridad;
                 cpu_a_desalojar    = cpu;
@@ -383,7 +384,13 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
     log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %d con prioridad %d", desalojado->PID, desalojado->prioridad, pcb_entrante->PID, pcb_entrante->prioridad);
     t_buffer* buf = crear_buffer(sizeof(uint32_t));
     agregar_a_buffer(buf, &(desalojado->PID), sizeof(uint32_t));
-    empaquetar(buf, cpu_a_desalojar->socket, OPCPU_INTERRUPT_PROC);
+
+    if(cpu_a_desalojar->socket>0){
+        empaquetar(buf, cpu_a_desalojar->socket, OPCPU_INTERRUPT_PROC);
+    }else{
+        free(buf->stream);
+        free(buf);
+    }
  
     return true;
 }
