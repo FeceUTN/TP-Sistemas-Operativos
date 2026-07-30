@@ -77,7 +77,8 @@ typedef enum {
 
 typedef enum {
     HSK_CPU = 60,
-    HSK_IO
+    HSK_IO,
+    HSK_CPU_INTERRUPT
 } t_codops_cliente;
 
 typedef enum{

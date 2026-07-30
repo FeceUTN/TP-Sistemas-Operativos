@@ -47,7 +47,11 @@ void* atender_cliente(void* arg){
 
     switch(opcode){
         case HSK_CPU:
-            manejar_conexion_cpu(socket_cliente);
+            manejar_conexion_cpu_dispatch(socket_cliente);
+            break;
+            
+        case HSK_CPU_INTERRUPT:
+            manejar_conexion_cpu_interrupt(socket_cliente);
             break;
 
         case HSK_IO:
@@ -73,7 +77,9 @@ void manejar_conexion_cpu(int socket_cliente){
     }
 
     t_cpu* nueva_cpu = malloc(sizeof(t_cpu));
-    nueva_cpu->socket = socket_cliente;
+    nueva_cpu->cpu_id = cpu_id;                             
+    nueva_cpu->socket = socket_cliente;        
+    nueva_cpu->socket_interrupt = -1;                   
     nueva_cpu->ocupada = false;
     nueva_cpu->pcb_actual = NULL;
 
@@ -540,6 +546,38 @@ void manejar_conexion_cpu(int socket_cliente){
     close(socket_cliente);
 }
 
+void manejar_conexion_cpu_interrupt(int socket_cliente){
+    int cpu_id;
+    int bytes = recv(socket_cliente, &cpu_id, sizeof(int), MSG_WAITALL); 
+    
+    if(bytes <= 0){
+        log_error(logger,"## NO SE PUDO CONECTAR CPU INTERRUPT");
+        close(socket_cliente);
+        return;
+    }
+
+    log_info(logger, "## CPU %d Conectada (Puerto Interrupt)", cpu_id);
+
+    pthread_mutex_lock(&mutex_lista_cpus);
+    t_cpu* cpu_existente = NULL;
+    for(int i = 0; i < list_size(lista_cpus); i++){
+        t_cpu* aux = list_get(lista_cpus, i);
+        if(aux->cpu_id == cpu_id){
+            cpu_existente = aux;
+            break;
+        }
+    }
+
+    if(cpu_existente != NULL){
+        cpu_existente->socket_interrupt = socket_cliente;
+    } else {
+        log_error(logger, "Llegó un Interrupt para la CPU %d pero no existe su Dispatch", cpu_id);
+        close(socket_cliente);
+    }
+    pthread_mutex_unlock(&mutex_lista_cpus);
+}
+
+
 void manejar_conexion_io(int socket_cliente){
     int tamaño_nombre;
     recv(socket_cliente, &tamaño_nombre, sizeof(int), MSG_WAITALL);
@@ -801,7 +839,7 @@ t_cpu* obtener_cpu(int socket_des){
     t_cpu* cpu = NULL;
     for(int i =0;i<list_size(lista_cpus);i++){
         t_cpu* cpuX = list_get(lista_cpus,i);
-        if(cpuX->socket ==socket_des){
+        if(cpuX->socket == socket_des){ 
             cpu = cpuX;
             break;
         }
