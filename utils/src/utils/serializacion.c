@@ -4,17 +4,18 @@ t_paquete* recibir_paquete(int cliente_fd) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->buffer = malloc(sizeof(t_buffer));
     paquete->buffer->stream = NULL;
+    paquete->buffer->offset = 0;
 
     ssize_t bytes;
 
-    bytes = recv(cliente_fd, &(paquete->codigo_operacion), sizeof(uint32_t), 0);
-    if (bytes != sizeof(uint8_t)) {
+    bytes = recv(cliente_fd, &(paquete->codigo_operacion), sizeof(uint32_t), MSG_WAITALL);
+    if (bytes != sizeof(uint32_t)) {
         free(paquete->buffer);
         free(paquete);
         return NULL;
     }
 
-    bytes = recv(cliente_fd, &(paquete->buffer->size), sizeof(uint32_t), 0);
+    bytes = recv(cliente_fd, &(paquete->buffer->size), sizeof(uint32_t), MSG_WAITALL);
     if (bytes != sizeof(uint32_t)) {
         free(paquete->buffer);
         free(paquete);
@@ -23,7 +24,7 @@ t_paquete* recibir_paquete(int cliente_fd) {
 
     if (paquete->buffer->size > 0) {
         paquete->buffer->stream = malloc(paquete->buffer->size);
-        bytes = recv(cliente_fd, paquete->buffer->stream, paquete->buffer->size, 0);
+        bytes = recv(cliente_fd, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
         
         if (bytes != paquete->buffer->size) {
             free(paquete->buffer->stream);
@@ -36,22 +37,27 @@ t_paquete* recibir_paquete(int cliente_fd) {
     return paquete;
 }
 
-void empaquetar(t_buffer* buffer,int cliente_fd, int cod_op){ // se empaqueta y se envia
+void empaquetar(t_buffer* buffer, int cliente_fd, int cod_op) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     
     paquete->codigo_operacion = (uint32_t)cod_op;
-    paquete->buffer= buffer;
+    paquete->buffer = buffer;
 
-    void* a_enviar = malloc(buffer->size + sizeof(uint8_t) + sizeof(uint32_t));
+    void* a_enviar = malloc(buffer->size + sizeof(uint32_t) + sizeof(uint32_t));
     int offset = 0;
 
-    memcpy((char*)a_enviar+offset,&(paquete->codigo_operacion),sizeof(uint8_t));
-    offset += sizeof(uint8_t);
-    memcpy((char*)a_enviar+offset,&(paquete->buffer->size),sizeof(uint32_t));
-    offset+=sizeof(uint32_t);
-    memcpy((char*)a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
+    memcpy((char*)a_enviar + offset, &(paquete->codigo_operacion), sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    
+    memcpy((char*)a_enviar + offset, &(paquete->buffer->size), sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    
+    if (buffer->size > 0) {
+        memcpy((char*)a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
+    }
 
-    send(cliente_fd,a_enviar,buffer->size + sizeof(uint8_t) + sizeof(uint32_t), MSG_NOSIGNAL); // se envia, revisar el flag si esta bien
+    send(cliente_fd, a_enviar, buffer->size + sizeof(uint32_t) + sizeof(uint32_t), MSG_NOSIGNAL);
+    
     free(a_enviar);
     eliminar_paquete(paquete);
 }
@@ -67,21 +73,25 @@ void eliminar_paquete(t_paquete* paquete){
     free(paquete);
 }
 
-t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete){
-
+t_paquete_proceso* desempaquetar_proceso(t_paquete* paquete) {
     t_paquete_proceso* paquete_proc = malloc(sizeof(t_paquete_proceso));
 
     int offset = 0;
     int length_path = 0;
-    memcpy(&length_path, paquete->buffer->stream + offset,length_path);
+    
+    memcpy(&length_path, (char*)paquete->buffer->stream + offset, sizeof(int));
+    offset += sizeof(int);
+    
     char* path = malloc(length_path);
+    memcpy(path, (char*)paquete->buffer->stream + offset, length_path);
+    offset += length_path;
+    
     int prioridad;
-    memcpy(&prioridad, paquete->buffer->stream + offset,sizeof(int));
+    memcpy(&prioridad, (char*)paquete->buffer->stream + offset, sizeof(int));
 
-    paquete_proc->path = path; // Hay una funcion que te lo copiaba exactamente TODO: BUscar
-    paquete_proc->prioridad=prioridad;
+    paquete_proc->path = path;
+    paquete_proc->prioridad = prioridad;
 
-    free(path);
     return paquete_proc;
 }
 

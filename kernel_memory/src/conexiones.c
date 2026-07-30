@@ -54,13 +54,17 @@ void* atender_cliente_nuevo(void* arg){
     int cliente_fd = *(int*) arg;
     free(arg);
 
+    log_info(logger, "Recibiendo paquete");
+
     t_paquete* paquete = recibir_paquete(cliente_fd);
-    
+    log_info(logger, "Paquete recibido");
+
     if(paquete == NULL){
+        log_error(logger, "Error: paquete vacio o corrupto");
         close(cliente_fd);
         return NULL;
     }
-
+    
     int resultado = 0;
     uint32_t cpu_id = 0;
 
@@ -107,12 +111,16 @@ void* atender_cliente_nuevo(void* arg){
         swap_info->fd = cliente_fd;
         swap_info->tamanio_bloque = tamanio_bloque;
         swap_info->tamanio_total = tamanio_total_swap;
-        swap_info->cant_bloques = tamanio_total_swap / tamanio_bloque;
+        if(tamanio_bloque > 0) {
+            swap_info->cant_bloques = tamanio_total_swap / tamanio_bloque;
+        } else {
+            log_error(logger, "Division entre cero");
+        }
         swap_info->bitmap_bloques = calloc(swap_info->cant_bloques, 1);
         pthread_mutex_unlock(&mutex_swap_info);
 
         log_info(logger, "## SWAP Conectado");
-        manejoSwap(cliente_fd);
+        // manejoSwap(cliente_fd);
         break;
     
     default:
@@ -161,40 +169,22 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
     stick->tamanio = tamanio_stick;
     
     pthread_mutex_lock(&mutex_lista_sticks);
-    uint32_t base_acumulada = 0;
-    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
-        t_memory_stick* s = list_get(lista_memory_sticks, i);
-        base_acumulada += s->tamanio;
+    
+    uint32_t base_asignada = 0;
+    int cantidad_sticks = list_size(lista_memory_sticks);
+    
+    if (cantidad_sticks > 0) {
+        t_memory_stick* ultimo_stick = list_get(lista_memory_sticks, cantidad_sticks - 1);
+        base_asignada = ultimo_stick->base_global + ultimo_stick->tamanio;
     }
-    stick->base_global = base_acumulada;
+    
+    stick->base_global = base_asignada;
     list_add(lista_memory_sticks, stick);
+    
     pthread_mutex_unlock(&mutex_lista_sticks);
 
     notificar_stick_KScheduler(tamanio_stick);
 
-    int polling = 1;
-    while (polling) {
-        t_paquete* paquete = recibir_paquete(cliente_fd);
-        if (paquete == NULL) {
-            log_error(logger, "Error: Memory Stick desconectado inesperadamente");
-            pthread_mutex_lock(&mutex_lista_sticks);
-            for (int i = 0; i < list_size(lista_memory_sticks); i++) {
-                t_memory_stick* s = list_get(lista_memory_sticks, i);
-                if (s->fd == cliente_fd) {
-                    list_remove(lista_memory_sticks, i);
-                    free(s);
-                    break;
-                }
-            }
-            pthread_mutex_unlock(&mutex_lista_sticks);
-            notificar_memoria_corrupta();
-            polling = 0;
-            continue;
-        }
-        eliminar_paquete(paquete);
-    }
- 
-    close(cliente_fd);
     return 0;
 }
 
@@ -325,7 +315,7 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
     return 0;
 }
 
-int manejoSwap(int cliente_fd){
+/* int manejoSwap(int cliente_fd){
     while (1) {
         t_paquete* paquete = recibir_paquete(cliente_fd);
         if (paquete == NULL) {
@@ -343,7 +333,7 @@ int manejoSwap(int cliente_fd){
         eliminar_paquete(paquete);
     }
     return 0;
-}
+} */
 
 void notificar_stick_KScheduler(uint32_t tamanio_stick){
     if (fd_KScheduler < 0){

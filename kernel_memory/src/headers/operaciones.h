@@ -8,6 +8,7 @@
 #include "commons/log.h"
 #include "commons/config.h"
 #include "headers/memoria.h"
+#include "headers/coordinacion.h"
 #include "utils/headers/serializacion.h"
 #include <utils/headers/cod_ops.h>
 

@@ -229,7 +229,16 @@ int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino) {
         empaquetar(req, stick->fd, OPCPU_READ);
  
         t_paquete* resp = recibir_paquete(stick->fd);
-        if (resp == NULL) return -1;
+        if (resp == NULL) {
+            log_error(logger, "Error: Memory Stick desconectado durante lectura.");
+            close(stick->fd);
+            pthread_mutex_lock(&mutex_lista_sticks);
+            list_remove_element(lista_memory_sticks, stick);
+            free(stick);
+            pthread_mutex_unlock(&mutex_lista_sticks);
+            notificar_memoria_corrupta();
+            return -1;
+        }
  
         memcpy((char*)buffer_destino + leido, resp->buffer->stream, a_leer);
         eliminar_paquete(resp);
@@ -265,7 +274,16 @@ int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen) {
         empaquetar(req, stick->fd, OPCPU_WRITE);
  
         t_paquete* resp = recibir_paquete(stick->fd);
-        if (resp == NULL) return -1;
+        if (resp == NULL) {
+            log_error(logger, "Error: Memory Stick desconectado durante escritura.");
+            close(stick->fd);
+            pthread_mutex_lock(&mutex_lista_sticks);
+            list_remove_element(lista_memory_sticks, stick);
+            free(stick);
+            pthread_mutex_unlock(&mutex_lista_sticks);
+            notificar_memoria_corrupta();
+            return -1;
+        }
         eliminar_paquete(resp);
  
         escrito  += a_escribir;
