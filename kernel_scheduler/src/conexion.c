@@ -91,7 +91,6 @@ void manejar_conexion_cpu(int socket_cliente){
                 t_cpu* cpu=obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
                 if(pcb!=NULL){
-                    int estado_anterior=pcb->estado;
                     pcb->estado = READY;
                     log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pcb->PID);
                     log_info(logger, "## (%d) Desalojado por fin de quantum", pcb->PID);
@@ -115,7 +114,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     //error
                 }
 
-                int estado_ant=pcb->estado;
                 pcb->estado=EXIT;
 
                 log_info(logger, "## (%d) finalizó su ejecución con motivo de SUCCESS", pcb->PID);
@@ -130,9 +128,32 @@ void manejar_conexion_cpu(int socket_cliente){
                 break;
             }
 
+            case MOTIVO_SEG_FAULT:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                if(pcb==NULL){
+                    //error
+                    break;
+                }
+
+                pcb->estado = EXIT;
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de SEG_FAULT", pcb->PID);
+
+                mandar_mensaje_liberar_memoria(pcb->PID);
+
+                if(pcb->path) free(pcb->path);
+                free(pcb);
+                cpu->pcb_actual = NULL;
+                cpu->ocupada = false;
+                sem_post(&cpus_libres);
+                break;
+            s}
+
             case SYSCALL_SLEEP: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
+                log_info(logger, "## (%d) - Solicitó syscall: SLEEP", pcb->PID);
                 int offset = 0;
                 
                 int length_nombre_io;
@@ -178,7 +199,7 @@ void manejar_conexion_cpu(int socket_cliente){
             case SYSCALL_MUTEX_CREATE: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
-
+                log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pcb->PID);
                 int offset = 0;
                 int length_nombre;
                 memcpy(&length_nombre, paquete->buffer->stream + offset, sizeof(int));
@@ -208,7 +229,7 @@ void manejar_conexion_cpu(int socket_cliente){
             case SYSCALL_MUTEX_LOCK:{
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
-
+                log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pcb->PID);
                 int offset=0;
                 int length_nombre;
                 memcpy(&length_nombre,paquete->buffer->stream+offset,sizeof(int));
@@ -222,7 +243,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     recurso->instancias--;
 
                     if(recurso->instancias < 0){
-                        int estado_anterior = pcb->estado;
                         pcb->estado=BLOCKED;
                         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCKED", pcb->PID);
 
@@ -235,9 +255,8 @@ void manejar_conexion_cpu(int socket_cliente){
 
                     }else{
                         recurso->duenio=pcb;
-                        int respuesta = 1;
                         log_info(logger, "## (%d) Toma el Mutex %s", pcb->PID, nombre_recurso);
-                        send(socket_cliente,&respuesta,sizeof(int),0);
+                        mandar_proc_a_cpu(pcb,cpu);
                     }
                 }else{
                     //log error
@@ -249,7 +268,7 @@ void manejar_conexion_cpu(int socket_cliente){
             case SYSCALL_MUTEX_UNLOCK:{
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
-
+                log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pcb->PID);
                 int offset = 0;
                 int length_nombre;
                 memcpy(&length_nombre,paquete->buffer->stream+offset,sizeof(int));
@@ -285,8 +304,7 @@ void manejar_conexion_cpu(int socket_cliente){
                         }
                     }
 
-                    int respuesta = 1;
-                    send(socket_cliente,&respuesta,sizeof(int),0);
+                    mandar_proc_a_cpu(pcb,cpu);
                     
                 }else{
                     //error
@@ -325,7 +343,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 offset += sizeof(int);
                 memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
                 
-                log_info(logger, "## (%d) Solicitó syscall: MEM_ALLOC", pcb->PID); 
+                log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pcb->PID); 
             
                 solicitar_creacion_segmento(pcb->PID,id_segmento,tamanio);
                 
@@ -384,7 +402,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 int tamanio;
                 memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
 
-                log_info(logger, "## (%d) Solicitó syscall: STDIN", pcb->PID);
+                log_info(logger, "## (%d) - Solicitó syscall: STDIN", pcb->PID);
 
                 pcb->estado = BLOCKED;
                 list_add(lista_blocked, pcb);
@@ -429,7 +447,7 @@ void manejar_conexion_cpu(int socket_cliente){
                 int tamanio;
                 memcpy(&tamanio, paquete->buffer->stream + offset, sizeof(int));
 
-                log_info(logger, "## (%d) Solicitó syscall: STDOUT", pcb->PID);
+                log_info(logger, "## (%d) - Solicitó syscall: STDOUT", pcb->PID);
 
                 pcb->estado = BLOCKED;
                 list_add(lista_blocked, pcb);
@@ -779,7 +797,7 @@ void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){
         int anterior = pcb_x->prioridad;
         pcb_x->prioridad = pcb_bloqueado->prioridad;
         
-        log_info(logger, "## %d Cambio de prioridad: %d %d", pcb_x->PID, anterior, pcb_x->prioridad);
+        log_info(logger, "## %d Cambio de prioridad: %d - %d", pcb_x->PID, anterior, pcb_x->prioridad);
     }
 }
 
@@ -787,7 +805,7 @@ void restaurar_prioridad(t_pcb* pcb){
     if (pcb->prioridad != pcb->prioridad_original) {
         int anterior = pcb->prioridad;
         pcb->prioridad = pcb->prioridad_original;
-        log_info(logger, "## %d Cambio de prioridad: %d %d", pcb->PID, anterior, pcb->prioridad);
+        log_info(logger, "## %d Cambio de prioridad: %d - %d", pcb->PID, anterior, pcb->prioridad);
     }
 }
 

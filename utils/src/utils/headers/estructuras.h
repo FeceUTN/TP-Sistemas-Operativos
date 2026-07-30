@@ -1,0 +1,65 @@
+#ifndef UTILS_ESTRUCTURAS_H
+#define UTILS_ESTRUCTURAS_H
+
+// tenia problemas con las estructuras entre conexion y planificacion, por lo tanto decidi moverlo aca
+// se puede usar para otros modulos tmb
+
+#include"cod_ops.h"
+#include<commons/collections/queue.h>
+#include"serializacion.h"
+#include<pthread.h>
+
+typedef enum{
+    NEW = 0,
+    READY,
+    EXEC,
+    BLOCKED,
+    SUSP_BLOCKED,
+    SUSP_READY,
+    EXIT
+}Estado;
+
+typedef struct{
+    int PID;
+    int prioridad;
+    char* path;
+    Estado estado;
+    int prioridad_original;
+    time_t momento_suspension;
+}t_pcb;
+
+typedef struct{
+    int cpu_id;
+    int socket;
+    bool ocupada;
+    t_pcb* pcb_actual;
+}t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar
+
+typedef struct{
+    t_cpu* cpu;
+    int pid;
+}t_args_timer;
+
+typedef struct{
+    t_pcb* pcb;
+    int unidades_de_trabajo;
+    uint32_t direccion_fisica;
+    int tamanio;
+}t_peticion_io;
+
+typedef struct{
+    int socket;
+    char* nombre;
+    bool ocupada;
+    t_queue* cola_peticiones;
+    t_peticion_io* peticion_actual;
+}t_io;
+typedef struct{
+    char* nombre;
+    int instancias;
+    t_queue* cola_bloqueados;
+    pthread_mutex_t mutex_recursos;
+    t_pcb* duenio;
+}t_recurso;
+
+#endif

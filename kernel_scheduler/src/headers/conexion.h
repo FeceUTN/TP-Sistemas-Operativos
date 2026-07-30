@@ -7,6 +7,7 @@
 #include"headers/planificacion.h"
 #include<utils/headers/serializacion.h>
 #include<utils/headers/cod_ops.h>
+#include<utils/headers/estructuras.h>
 #include"commons/log.h"
 
 extern t_config* config;
@@ -29,28 +30,6 @@ extern pthread_mutex_t mutex_lista_procesos_global;
 typedef enum{
     SYS_INIT_PROC
 }t_codop_sys;
-typedef struct{
-    t_pcb* pcb;
-    int unidades_de_trabajo;
-    uint32_t direccion_fisica;
-    int tamanio;
-}t_peticion_io;
-
-typedef struct{
-    int socket;
-    char* nombre;
-    bool ocupada;
-    t_queue* cola_peticiones;
-    t_peticion_io* peticion_actual;
-}t_io;
-typedef struct{
-    char* nombre;
-    int instancias;
-    t_queue* cola_bloqueados;
-    pthread_mutex_t mutex_recursos;
-    t_pcb* duenio;
-}t_recurso;
-
 
 int crear_server();
 int conectar_cliente(int server_fd);
@@ -71,6 +50,9 @@ void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado); //cre
 void restaurar_prioridad(t_pcb* pcb);
 t_io* buscar_io_activa_por_pid(uint32_t pid);
 void desencolar_siguiente_peticion(t_io* io_actual);
-void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante);
+void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, void* datos);
+void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, int op_code_lectura);
+void enviar_pid_y_parametro(int socket_destino, int op_code, uint32_t pid, int parametro);
+void solicitar_creacion_segmento(uint32_t pid, int id_segmento, int tamanio);
 
 #endif

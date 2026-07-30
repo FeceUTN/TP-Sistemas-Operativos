@@ -66,5 +66,6 @@ sem_t sem_respuesta_init_proc;
 
 void inicializar_recursos(char* ruta_config);
 void crear_primer_proceso(char* ruta);
+void inicializar_semaforos();
 
 #endif

@@ -42,7 +42,7 @@ typedef enum {
 
 //codigos de operacion entre ks y cpu
 typedef enum {
-    OP_DISPATCH_PROCESO = 40,    //pid a ejecutar
+    OP_DISPATCH_PROCESO = 35,    //pid a ejecutar
     OP_SYSCALL,                  //syscall realizada por el proceso
     OP_EXIT_PROCESO,             //proceso finalizado por exit
     OP_DESALOJO,                 //proceso desalojado 
@@ -50,21 +50,21 @@ typedef enum {
 
 //codigos de operacion de interrupciones (scheduler -> cpu)
 typedef enum {
-    OP_INTERRUPT_FIN_QUANTUM = 60,
+    OP_INTERRUPT_FIN_QUANTUM = 40,
 } op_interrupt;
 
 //motivos de desalojo al scheduler
 typedef enum {
-    MOTIVO_SYSCALL = 80,
+    MOTIVO_SYSCALL = 45,
     MOTIVO_FIN_QUANTUM,
     MOTIVO_EXIT,
     MOTIVO_COMPACTACION,
-    MOTIVO_SEG_FAULT
+    MOTIVO_SEG_FAULT,
 } motivo_desalojo;
 
 //tipos de syscall
 typedef enum {
-    SYSCALL_MUTEX_CREATE = 100,
+    SYSCALL_MUTEX_CREATE = 50,
     SYSCALL_MUTEX_LOCK,
     SYSCALL_MUTEX_UNLOCK,
     SYSCALL_MEM_ALLOC,
@@ -76,12 +76,12 @@ typedef enum {
 } tipo_syscall;
 
 typedef enum {
-    HSK_CPU = 150,
+    HSK_CPU = 60,
     HSK_IO
 } t_codops_cliente;
 
 typedef enum{
-    OPKM_INIT_PROC = 200,
+    OPKM_INIT_PROC = 65,
     OPKM_MEM_LIBRE,
     OPKM_MEM_CORRUPTA,
     OPKM_COMPACTAR,          //KMemory -> KScheduler: iniciar compactación (desalojar CPUs)
@@ -102,7 +102,7 @@ typedef enum{
 }t_codigoop_kmem;
 
 typedef enum{
-    OPCPU_SEND_PROC = 400,
+    OPCPU_SEND_PROC = 85,
     OPCPU_INTERRUPT_PROC,
     OPCPU_READ,
     OPCPU_WRITE,
@@ -111,17 +111,17 @@ typedef enum{
 }t_codigoop_cpu;
 
 typedef enum{
-    OPIO_EXECUTE_PROC=450,
+    OPIO_EXECUTE_PROC=95,
     OPIO_FIN_PROC
 }t_codigo_io;
 
 typedef enum{
-    ACEPTADO = 460,
+    ACEPTADO = 100,
     DENEGADO
 }t_cod_respuesta;
 
 typedef enum{
-    OPSWAP_READ = 470,
+    OPSWAP_READ = 120,
     OPSWAP_WRITE
 }op_swap;
 
