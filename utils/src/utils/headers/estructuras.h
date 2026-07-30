@@ -31,6 +31,7 @@ typedef struct{
 typedef struct{
     int cpu_id;
     int socket;
+    int socket_interrupt;
     bool ocupada;
     t_pcb* pcb_actual;
 }t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar

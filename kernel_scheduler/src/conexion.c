@@ -47,7 +47,11 @@ void* atender_cliente(void* arg){
 
     switch(opcode){
         case HSK_CPU:
-            manejar_conexion_cpu(socket_cliente);
+            manejar_conexion_cpu_dispatch(socket_cliente);
+            break;
+            
+        case HSK_CPU_INTERRUPT:
+            manejar_conexion_cpu_interrupt(socket_cliente);
             break;
 
         case HSK_IO:
@@ -73,7 +77,9 @@ void manejar_conexion_cpu(int socket_cliente){
     }
 
     t_cpu* nueva_cpu = malloc(sizeof(t_cpu));
-    nueva_cpu->socket = socket_cliente;
+    nueva_cpu->cpu_id = cpu_id;                             
+    nueva_cpu->socket = socket_cliente;        
+    nueva_cpu->socket_interrupt = -1;                   
     nueva_cpu->ocupada = false;
     nueva_cpu->pcb_actual = NULL;
 
@@ -388,10 +394,10 @@ void manejar_conexion_cpu(int socket_cliente){
                 sem_wait(&sem_respuesta_alloc);
                 int resultado = respuesta_alloc;
                         
-                if(respuesta_alloc == 1){
+                if(resultado == 1){
                     mandar_proc_a_cpu(pcb, cpu);
                     
-                }else if(respuesta_alloc == 2){ 
+                }else if(resultado == 2){ 
                     //COmpactacion
                     iniciar_desalojo_por_compactacion(cpu);
 
@@ -413,10 +419,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     sem_wait(&sem_fin_compactacion);
                     pthread_mutex_unlock(&mutex_planificacion_frenada);
                     
-                    pthread_mutex_lock(&mutex_cola_ready);
-                    int listos = queue_size(cola_ready);
-                    pthread_mutex_unlock(&mutex_cola_ready);
-                    for(int i=0; i<listos; i++) sem_post(&sem_procesos_en_ready);
                     mandar_proc_a_cpu(pcb, cpu); 
                     
                 }else{
@@ -544,6 +546,38 @@ void manejar_conexion_cpu(int socket_cliente){
     close(socket_cliente);
 }
 
+void manejar_conexion_cpu_interrupt(int socket_cliente){
+    int cpu_id;
+    int bytes = recv(socket_cliente, &cpu_id, sizeof(int), MSG_WAITALL); 
+    
+    if(bytes <= 0){
+        log_error(logger,"## NO SE PUDO CONECTAR CPU INTERRUPT");
+        close(socket_cliente);
+        return;
+    }
+
+    log_info(logger, "## CPU %d Conectada (Puerto Interrupt)", cpu_id);
+
+    pthread_mutex_lock(&mutex_lista_cpus);
+    t_cpu* cpu_existente = NULL;
+    for(int i = 0; i < list_size(lista_cpus); i++){
+        t_cpu* aux = list_get(lista_cpus, i);
+        if(aux->cpu_id == cpu_id){
+            cpu_existente = aux;
+            break;
+        }
+    }
+
+    if(cpu_existente != NULL){
+        cpu_existente->socket_interrupt = socket_cliente;
+    } else {
+        log_error(logger, "Llegó un Interrupt para la CPU %d pero no existe su Dispatch", cpu_id);
+        close(socket_cliente);
+    }
+    pthread_mutex_unlock(&mutex_lista_cpus);
+}
+
+
 void manejar_conexion_io(int socket_cliente){
     int tamaño_nombre;
     recv(socket_cliente, &tamaño_nombre, sizeof(int), MSG_WAITALL);
@@ -630,7 +664,7 @@ void manejar_conexion_io(int socket_cliente){
 }
 
 void* escuchar_kernel_memory(void* arg){
-    int socket_memoria = (int)arg;
+    int socket_memoria = *(int*)arg;
 
     log_info(logger, "Hilo escuchador de Kernel Memory iniciado.");
 
@@ -647,6 +681,7 @@ void* escuchar_kernel_memory(void* arg){
             case OPKM_FIN_COMPACTACION:
                 log_info(logger, "## Fin de compactación");
                 sem_post(&sem_fin_compactacion); 
+                sem_post(&sem_eventos_memoria);
                 break;
             case OPKM_NUEVO_STICK:
                 sem_post(&sem_eventos_memoria); 
@@ -804,7 +839,7 @@ t_cpu* obtener_cpu(int socket_des){
     t_cpu* cpu = NULL;
     for(int i =0;i<list_size(lista_cpus);i++){
         t_cpu* cpuX = list_get(lista_cpus,i);
-        if(cpuX->socket ==socket_des){
+        if(cpuX->socket == socket_des){ 
             cpu = cpuX;
             break;
         }
@@ -856,7 +891,7 @@ void restaurar_prioridad(t_pcb* pcb){
 
 t_io* buscar_io_activa_por_pid(uint32_t pid){
     t_io* encontrado = NULL;
-    pthread_mutex_lock(&mutex_lista_blocked);
+    pthread_mutex_lock(&mutex_lista_ios);
     for (int i = 0; i < list_size(lista_ios); i++) {
         t_io* io = list_get(lista_ios, i);
         if (io->ocupada && io->peticion_actual != NULL && io->peticion_actual->pcb->PID == pid) {
@@ -864,7 +899,7 @@ t_io* buscar_io_activa_por_pid(uint32_t pid){
             break;
         }
     }
-    pthread_mutex_unlock(&mutex_lista_blocked);
+    pthread_mutex_unlock(&mutex_lista_ios);
     return encontrado;
 }
 

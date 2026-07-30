@@ -39,7 +39,6 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pthread_mutex_lock(&mutex_init_proc_km);
     empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
     sem_wait(&sem_respuesta_init_proc);
-    int resultado = respuesta_init_proc;
     pthread_mutex_unlock(&mutex_init_proc_km); 
 
     if(respuesta_init_proc != 1){
@@ -223,11 +222,15 @@ void fifo(){
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
+        pthread_mutex_lock(&mutex_cola_ready);
         if(queue_is_empty(cola_ready)){
             sem_post(&sem_procesos_en_ready);
             sem_post(&cpus_libres);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            continue;
         }
         t_pcb* pcb = queue_peek(cola_ready);
+        pthread_mutex_unlock(&mutex_cola_ready);
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
@@ -236,7 +239,9 @@ void fifo(){
             sem_post(&cpus_libres);
             continue;
         }
+        pthread_mutex_lock(&mutex_cola_ready);
         pcb = queue_pop(cola_ready);
+        pthread_mutex_unlock(&mutex_cola_ready);
         mandar_proc_a_cpu(pcb,cpu);
     }
 }
@@ -264,7 +269,9 @@ void rr(){
             sem_post(&cpus_libres);
             continue;
         }
+        pthread_mutex_lock(&mutex_cola_ready);
         pcb = queue_pop(cola_ready);
+        pthread_mutex_unlock(&mutex_cola_ready);
 
         mandar_proc_a_cpu(pcb,cpu);
 
@@ -300,7 +307,9 @@ void cmn(){
  
         t_cpu* cpu = elegir_cpu_libre();
         if (cpu == NULL) {
+            pthread_mutex_lock(&mutex_cola_ready);
             list_add_in_index(colas_multinivel[pcb->prioridad]->elements, 0, pcb); 
+            pthread_mutex_unlock(&mutex_cola_ready);
             continue;
         }
  
@@ -360,7 +369,7 @@ void* correr_quantum(void* arg){
         buffer->size=sizeof(uint32_t);
         buffer->stream=malloc(buffer->size);
         memcpy(buffer->stream,&(args->pid),sizeof(uint32_t));
-        empaquetar(buffer,args->cpu->socket,OPCPU_INTERRUPT_PROC);
+        empaquetar(buffer,args->cpu->socket_interrupt,OPCPU_INTERRUPT_PROC);
     } 
     free(args);
     return NULL;
@@ -392,8 +401,8 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
     t_buffer* buf = crear_buffer(sizeof(uint32_t));
     agregar_a_buffer(buf, &(desalojado->PID), sizeof(uint32_t));
 
-    if(cpu_a_desalojar->socket>0){
-        empaquetar(buf, cpu_a_desalojar->socket, OPCPU_INTERRUPT_PROC);
+    if(cpu_a_desalojar->socket_interrupt > 0){
+        empaquetar(buf, cpu_a_desalojar->socket_interrupt, OPCPU_INTERRUPT_PROC);
     }else{
         free(buf->stream);
         free(buf);
@@ -403,15 +412,18 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
 }
 
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
+    pthread_mutex_lock(&mutex_cola_ready);
     for (int i = 0; i < nivel_cmn; i++){
         if(!queue_is_empty(colas_multinivel[i])){
             *nivel_out = i;
-            return queue_pop(colas_multinivel[i]);
+            t_pcb* pcb = queue_pop(colas_multinivel[i]);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            return pcb;
         }
     }
+    pthread_mutex_unlock(&mutex_cola_ready);
     return NULL;
 }
-
 bool ordenar_por_prioridad_y_tiempo(void* a, void* b){
     t_pcb* pcb1 = (t_pcb*)a;
     t_pcb* pcb2 = (t_pcb*)b;
@@ -424,7 +436,7 @@ bool ordenar_por_prioridad_y_tiempo(void* a, void* b){
 
 void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
     log_info(logger, "## Inicio de compactación");
-    pthread_mutex_trylock(&mutex_planificacion_frenada);
+    pthread_mutex_lock(&mutex_planificacion_frenada);
 
     pthread_mutex_lock(&mutex_lista_cpus);
     for (int i = 0; i < list_size(lista_cpus); i++){
@@ -432,7 +444,7 @@ void iniciar_desalojo_por_compactacion(t_cpu* cpu_solicitante){
         if (otra_cpu->ocupada && otra_cpu->pcb_actual != NULL && otra_cpu->socket != cpu_solicitante->socket) {
             t_buffer* buf = crear_buffer(sizeof(uint32_t));
             agregar_a_buffer(buf, &(otra_cpu->pcb_actual->PID), sizeof(uint32_t));
-            empaquetar(buf, otra_cpu->socket, OPCPU_INTERRUPT_PROC);
+            empaquetar(buf, otra_cpu->socket_interrupt, OPCPU_INTERRUPT_PROC);
         }
     }
     pthread_mutex_unlock(&mutex_lista_cpus);

@@ -41,6 +41,7 @@ int conectar_cliente(int server_fd);
 int iniciar_conexion_kmem(char* ip, long puerto);
 void* atender_cliente(void* arg);
 void manejar_conexion_cpu(int socket_cliente);
+void manejar_conexion_cpu_interrupt(int socket_cliente);
 void manejar_conexion_io(int socket_cliente);
 void* escuchar_kernel_memory(void* arg);
 void disparar_bsod();
