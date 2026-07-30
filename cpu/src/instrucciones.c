@@ -15,6 +15,16 @@ static uint32_t valor_para_log(const void* datos, uint32_t tamanio) {
     return valor;
 }
 
+/* Agrega bytes al final del buffer usando buffer->size como cursor, igual que
+ * buffer_agregar_uint32/uint8. A diferencia de agregar_a_buffer() (que escribe
+ * en buffer->offset), esto permite seguir appendeando sobre un buffer armado
+ * con buffer_agregar_uint32 sin pisar los bytes ya cargados. */
+static void buffer_agregar_bytes(t_buffer* buffer, const void* datos, uint32_t tamanio) {
+    buffer->stream = realloc(buffer->stream, buffer->size + tamanio);
+    memcpy((char*)buffer->stream + buffer->size, datos, tamanio);
+    buffer->size += tamanio;
+}
+
 
 static void preparar_syscall(cpu_state_t* cpu, int tipo, instruccion_t* inst) {
     cpu->ultima_syscall.tipo = tipo;
@@ -132,7 +142,7 @@ static resultado_ejecucion exec_mov_out(cpu_state_t* cpu, instruccion_t* inst, t
     buffer_agregar_uint32(buf, cpu->contexto.pid);
     buffer_agregar_uint32(buf, dir_fisica);
     buffer_agregar_uint32(buf, tamanio);
-    agregar_a_buffer(buf, &valor, tamanio);
+    buffer_agregar_bytes(buf, &valor, tamanio);
     empaquetar(buf, cpu->fd_kernel_memory, OP_MEMORY_WRITE);
 
     t_paquete* resp = recibir_paquete(cpu->fd_kernel_memory);
@@ -189,7 +199,7 @@ static resultado_ejecucion exec_copy_mem(cpu_state_t* cpu, instruccion_t* inst, 
     buffer_agregar_uint32(buf_write, cpu->contexto.pid);
     buffer_agregar_uint32(buf_write, dir_fisica_destino);
     buffer_agregar_uint32(buf_write, tamanio);
-    agregar_a_buffer(buf_write, datos, tamanio);
+    buffer_agregar_bytes(buf_write, datos, tamanio);
     empaquetar(buf_write, cpu->fd_kernel_memory, OP_MEMORY_WRITE);
 
     t_paquete* resp_write = recibir_paquete(cpu->fd_kernel_memory);
