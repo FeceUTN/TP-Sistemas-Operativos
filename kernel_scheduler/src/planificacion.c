@@ -39,7 +39,6 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pthread_mutex_lock(&mutex_init_proc_km);
     empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
     sem_wait(&sem_respuesta_init_proc);
-    int resultado = respuesta_init_proc;
     pthread_mutex_unlock(&mutex_init_proc_km); 
 
     if(respuesta_init_proc != 1){
@@ -223,11 +222,14 @@ void fifo(){
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
 
+        pthread_mutex_lock(&mutex_cola_ready);
         if(queue_is_empty(cola_ready)){
             sem_post(&sem_procesos_en_ready);
             sem_post(&cpus_libres);
+            continue;
         }
         t_pcb* pcb = queue_peek(cola_ready);
+        pthread_mutex_unlock(&mutex_cola_ready);
 
         t_cpu* cpu = elegir_cpu_libre();
         if(!cpu){
@@ -236,7 +238,9 @@ void fifo(){
             sem_post(&cpus_libres);
             continue;
         }
+        pthread_mutex_lock(&mutex_cola_ready);
         pcb = queue_pop(cola_ready);
+        pthread_mutex_unlock(&mutex_cola_ready);
         mandar_proc_a_cpu(pcb,cpu);
     }
 }

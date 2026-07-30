@@ -74,7 +74,6 @@ void inicializar_recursos(char* ruta_config){
 
     cola_new = queue_create();
     cola_ready = queue_create();
-    colas_multinivel = queue_create();
     lista_cpus = list_create();
     lista_ios = list_create();
     lista_blocked = list_create();

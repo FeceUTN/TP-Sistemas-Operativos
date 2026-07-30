@@ -388,10 +388,10 @@ void manejar_conexion_cpu(int socket_cliente){
                 sem_wait(&sem_respuesta_alloc);
                 int resultado = respuesta_alloc;
                         
-                if(respuesta_alloc == 1){
+                if(resultado == 1){
                     mandar_proc_a_cpu(pcb, cpu);
                     
-                }else if(respuesta_alloc == 2){ 
+                }else if(resultado == 2){ 
                     //COmpactacion
                     iniciar_desalojo_por_compactacion(cpu);
 
@@ -413,10 +413,6 @@ void manejar_conexion_cpu(int socket_cliente){
                     sem_wait(&sem_fin_compactacion);
                     pthread_mutex_unlock(&mutex_planificacion_frenada);
                     
-                    pthread_mutex_lock(&mutex_cola_ready);
-                    int listos = queue_size(cola_ready);
-                    pthread_mutex_unlock(&mutex_cola_ready);
-                    for(int i=0; i<listos; i++) sem_post(&sem_procesos_en_ready);
                     mandar_proc_a_cpu(pcb, cpu); 
                     
                 }else{
@@ -630,7 +626,7 @@ void manejar_conexion_io(int socket_cliente){
 }
 
 void* escuchar_kernel_memory(void* arg){
-    int socket_memoria = (int)arg;
+    int socket_memoria = *(int*)arg;
 
     log_info(logger, "Hilo escuchador de Kernel Memory iniciado.");
 
@@ -647,6 +643,7 @@ void* escuchar_kernel_memory(void* arg){
             case OPKM_FIN_COMPACTACION:
                 log_info(logger, "## Fin de compactación");
                 sem_post(&sem_fin_compactacion); 
+                sem_post(&sem_eventos_memoria);
                 break;
             case OPKM_NUEVO_STICK:
                 sem_post(&sem_eventos_memoria); 
@@ -856,7 +853,7 @@ void restaurar_prioridad(t_pcb* pcb){
 
 t_io* buscar_io_activa_por_pid(uint32_t pid){
     t_io* encontrado = NULL;
-    pthread_mutex_lock(&mutex_lista_blocked);
+    pthread_mutex_lock(&mutex_lista_ios);
     for (int i = 0; i < list_size(lista_ios); i++) {
         t_io* io = list_get(lista_ios, i);
         if (io->ocupada && io->peticion_actual != NULL && io->peticion_actual->pcb->PID == pid) {
@@ -864,7 +861,7 @@ t_io* buscar_io_activa_por_pid(uint32_t pid){
             break;
         }
     }
-    pthread_mutex_unlock(&mutex_lista_blocked);
+    pthread_mutex_unlock(&mutex_lista_ios);
     return encontrado;
 }
 
