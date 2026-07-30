@@ -964,3 +964,164 @@ t_io* buscar_struct_io(char* nombre_io){
     return NULL;
 }
 
+t_io* buscar_io_por_socket(int socket_buscado){
+    if(lista_ios == NULL || list_is_empty(lista_ios)) return NULL;
+    for(int i = 0; i < list_size(lista_ios); i++){
+        t_io* modulo_io = list_get(lista_ios, i);
+        if(modulo_io->socket == socket_buscado){
+            return modulo_io;
+        }
+    }
+    return NULL;
+}
+
+t_cpu* obtener_cpu(int socket_des){
+    t_cpu* cpu = NULL;
+    for(int i = 0; i < list_size(lista_cpus); i++){
+        t_cpu* cpuX = list_get(lista_cpus, i);
+        if(cpuX->socket == socket_des){
+            cpu = cpuX;
+            break;
+        }
+    }
+    return cpu;
+}
+
+void mandar_mensaje_liberar_memoria(uint32_t pid){
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->size = sizeof(uint32_t);
+    buffer->stream = malloc(buffer->size);
+
+    memcpy(buffer->stream, &pid, sizeof(uint32_t));
+    empaquetar(buffer, socket_conexion, OPKM_FIN_PROC);
+}
+
+void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){
+    t_pcb* pcb_x = recurso->duenio;
+
+    if (pcb_x != NULL && pcb_x->prioridad > pcb_bloqueado->prioridad) {
+        int anterior = pcb_x->prioridad;
+        pcb_x->prioridad = pcb_bloqueado->prioridad;
+
+        log_info(logger, "## %d Cambio de prioridad: %d - %d", pcb_x->PID, anterior, pcb_x->prioridad);
+    }
+}
+
+void restaurar_prioridad(t_pcb* pcb){
+    if (pcb->prioridad != pcb->prioridad_original) {
+        int anterior = pcb->prioridad;
+        pcb->prioridad = pcb->prioridad_original;
+        log_info(logger, "## %d Cambio de prioridad: %d - %d", pcb->PID, anterior, pcb->prioridad);
+    }
+}
+
+t_io* buscar_io_activa_por_pid(uint32_t pid){
+    t_io* encontrado = NULL;
+    pthread_mutex_lock(&mutex_lista_ios);
+    for (int i = 0; i < list_size(lista_ios); i++) {
+        t_io* io = list_get(lista_ios, i);
+        if (io->ocupada && io->peticion_actual != NULL && io->peticion_actual->pcb->PID == pid) {
+            encontrado = io;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_ios);
+    return encontrado;
+}
+
+void desencolar_siguiente_peticion(t_io* io_actual){
+    if(io_actual != NULL){
+        if(!queue_is_empty(io_actual->cola_peticiones)){
+            t_peticion_io* sig_peticion = queue_pop(io_actual->cola_peticiones);
+
+            if(sig_peticion->tipo == PETICION_IO_GENERICA){
+                enviar_pid_y_parametro(io_actual->socket, OPIO_EXECUTE_PROC, sig_peticion->pcb->PID, (uint32_t)sig_peticion->unidades_de_trabajo);
+                free(sig_peticion);
+
+            }else if(sig_peticion->tipo == PETICION_IO_STDIN){
+                io_actual->peticion_actual = sig_peticion;
+                enviar_pid_y_parametro(io_actual->socket, OP_IO_STDIN, sig_peticion->pcb->PID, (uint32_t)sig_peticion->tamanio);
+
+            }else if(sig_peticion->tipo == PETICION_IO_STDOUT){
+                io_actual->peticion_actual = sig_peticion;
+                solicitar_lectura_memoria(sig_peticion->pcb->PID, sig_peticion->direccion_fisica, sig_peticion->tamanio, OPKM_LECTURA_STDOUT);
+            }
+        }else{
+            io_actual->ocupada = false;
+        }
+    }
+}
+
+void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, void* datos){
+    t_buffer* buffer_mem = malloc(sizeof(t_buffer));
+    buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int) + tamanio;
+    buffer_mem->stream = malloc(buffer_mem->size);
+
+    int offset = 0;
+    memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer_mem->stream + offset, datos, tamanio);
+
+    empaquetar(buffer_mem, socket_conexion, OPKM_WRITE);
+}
+
+void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, int op_code_lectura){
+    t_buffer* buffer_mem = malloc(sizeof(t_buffer));
+    buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int);
+    buffer_mem->stream = malloc(buffer_mem->size);
+
+    int offset = 0;
+    memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
+
+    empaquetar(buffer_mem, socket_conexion, op_code_lectura);
+}
+
+void enviar_pid_y_parametro(int socket_destino, int op_code, uint32_t pid, uint32_t parametro){
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    buffer->size = sizeof(uint32_t) + sizeof(uint32_t);
+    buffer->stream = malloc(buffer->size);
+
+    int offset = 0;
+    memcpy(buffer->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer->stream + offset, &parametro, sizeof(uint32_t));
+
+    empaquetar(buffer, socket_destino, op_code);
+}
+
+void solicitar_creacion_segmento(uint32_t pid, int id_segmento, int tamanio){
+    t_buffer* buffer_km = malloc(sizeof(t_buffer));
+    buffer_km->size = sizeof(uint32_t) + sizeof(int) * 2;
+    buffer_km->stream = malloc(buffer_km->size);
+
+    int offset = 0;
+    memcpy(buffer_km->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_km->stream + offset, &id_segmento, sizeof(int));
+    offset += sizeof(int);
+    memcpy(buffer_km->stream + offset, &tamanio, sizeof(int));
+
+    empaquetar(buffer_km, socket_conexion, OPKM_CREAR_SEGMENTO);
+}
+
+void solicitar_eliminacion_segmento(uint32_t pid, int id_segmento){
+    t_buffer* buffer_km = malloc(sizeof(t_buffer));
+    buffer_km->size = sizeof(uint32_t) + sizeof(int);
+    buffer_km->stream = malloc(buffer_km->size);
+
+    int offset = 0;
+    memcpy(buffer_km->stream + offset, &pid, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(buffer_km->stream + offset, &id_segmento, sizeof(int));
+
+    empaquetar(buffer_km, socket_conexion, OPKM_ELIMINAR_SEGMENTO);
+}
+
