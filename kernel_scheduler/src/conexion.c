@@ -128,6 +128,28 @@ void manejar_conexion_cpu(int socket_cliente){
                 break;
             }
 
+            case MOTIVO_SEG_FAULT:{
+                t_cpu* cpu = obtener_cpu(socket_cliente);
+                t_pcb* pcb = cpu->pcb_actual;
+
+                if(pcb==NULL){
+                    //error
+                    break;
+                }
+
+                pcb->estado = EXIT;
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de SEG_FAULT", pcb->PID);
+
+                mandar_mensaje_liberar_memoria(pcb->PID);
+
+                if(pcb->path) free(pcb->path);
+                free(pcb);
+                cpu->pcb_actual = NULL;
+                cpu->ocupada = false;
+                sem_post(&cpus_libres);
+                break;
+            s}
+
             case SYSCALL_SLEEP: {
                 t_cpu* cpu = obtener_cpu(socket_cliente);
                 t_pcb* pcb = cpu->pcb_actual;
