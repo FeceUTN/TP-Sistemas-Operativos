@@ -57,7 +57,17 @@ void inicializar_recursos(char* ruta_config){
     puerto_kmem=config_get_long_value(config,"PUERTO_KMEMORY");
     ip_kmem=config_get_string_value(config,"IP_KMEMORY");
     algoritmo_planificacion = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    algoritmos_colas = config_get_array_value(config, "QUEUES_ALGORITHMS"); 
+    algoritmos_colas = config_get_array_value(config, "QUEUES_ALGORITHMS");
+    
+    nivel_cmn = 0;
+    while(algoritmos_colas[nivel_cmn] != NULL){
+        nivel_cmn++;
+    }
+    colas_multinivel = malloc(sizeof(t_queue*) * nivel_cmn);
+    for(int i = 0; i < nivel_cmn; i++){
+        colas_multinivel[i] = queue_create();
+    }
+
     quantum_rr = config_get_int_value(config, "RR_QUANTUM");
     desalojo_colas = config_get_string_value(config, "QUEUE_PREEMPTION");
     tiempo_suspension = config_get_int_value(config, "SUSPENSION_TIMEOUT");
@@ -93,7 +103,7 @@ void crear_primer_proceso(char* ruta){
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", pcb->PID);
 
     t_buffer* buffer = malloc(sizeof(t_buffer));
-    int length_path = strlen(ruta) + 1; // +1 para incluir el fin de cadena '\0'
+    int length_path = strlen(ruta) + 1;
     buffer->size = sizeof(uint32_t) + sizeof(int) + length_path;
     buffer->stream = malloc(buffer->size);
 
@@ -133,6 +143,10 @@ void inicializar_semaforos(){
     pthread_mutex_init(&mutex_lista_cpus, NULL);
     pthread_mutex_init(&mutex_lista_procesos_global,NULL);
     pthread_mutex_init(&mutex_planificacion_frenada,NULL);
+    pthread_mutex_init(&mutex_lista_ios, NULL);
+    pthread_mutex_init(&mutex_lista_recursos, NULL);
+    pthread_mutex_init(&mutex_mem_alloc_km, NULL);
+    pthread_mutex_init(&mutex_init_proc_km, NULL);
 
     sem_init(&sem_eventos_memoria, 0, 0); 
     sem_init(&sem_procesos_en_ready, 0, 0); 

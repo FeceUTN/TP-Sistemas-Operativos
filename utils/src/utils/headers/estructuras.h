@@ -40,8 +40,15 @@ typedef struct{
     int pid;
 }t_args_timer;
 
+typedef enum{
+    PETICION_IO_GENERICA,
+    PETICION_IO_STDIN,
+    PETICION_IO_STDOUT
+} t_tipo_peticion_io;
+
 typedef struct{
     t_pcb* pcb;
+    t_tipo_peticion_io tipo;
     int unidades_de_trabajo;
     uint32_t direccion_fisica;
     int tamanio;

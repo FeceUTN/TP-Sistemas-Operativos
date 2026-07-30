@@ -16,7 +16,7 @@ extern int socket_conexion;  // a kmem.
 extern t_list* lista_cpus;
 extern t_config* config;
 extern int quantum_rr;
-extern t_queue* colas_multinivel;
+extern t_queue** colas_multinivel;
 extern int nivel_cmn;
 extern t_log* logger;
 extern char* desalojo_colas;
@@ -41,6 +41,11 @@ extern pthread_mutex_t mutex_pid_counter;
 extern pthread_mutex_t mutex_lista_cpus;
 extern pthread_mutex_t mutex_planificacion_frenada;
 extern pthread_mutex_t mutex_lista_procesos_global;
+extern pthread_mutex_t mutex_lista_ios;
+extern pthread_mutex_t mutex_lista_recursos;
+extern pthread_mutex_t mutex_mem_alloc_km;
+extern pthread_mutex_t mutex_init_proc_km;
+
 
 extern sem_t sem_eventos_memoria;
 extern sem_t sem_procesos_en_ready;
