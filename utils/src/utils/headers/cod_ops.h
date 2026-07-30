@@ -14,7 +14,10 @@ typedef enum{
 /*Operaciones entre Kernel Scheduler e IO:
 El Kernel envía una de estas operaciones al módulo IO que corresponda
 IO responde con OP_IO_FIN (o OP_IO_FIN_STDIN para STDIN)*/
-typedef enum { //REVISAR: Hay que cambiar los valores según lo que pongamos
+/* [FIX] Este es el enum CANONICO para Kernel Scheduler <-> IO.
+ * El enum t_codigo_io (OPIO_EXECUTE_PROC / OPIO_FIN_PROC) queda DEPRECADO:
+ * el modulo IO nunca lo implemento. No usarlo en codigo nuevo. */
+typedef enum {
     OP_IO_SLEEP= 10, //Kernel ->IO SLEEP:[pid:u32][tiempo_ms:u32]
     OP_IO_STDIN= 11, //Kernel ->IO STDIN:[pid:u32][size:u32]
     OP_IO_STDOUT= 12, //Kernel -> IO STDOUT:[pid:u32][size:u32][data:size]
@@ -40,7 +43,6 @@ typedef enum {
     OP_SEGMENT_SIZE_RESPONSE    // KM -> CPU: responde con el SEGMENT_MAX_SIZE (uint32_t)
 } op_kernel_memory;
 
-//codigos de operacion entre ks y cpu
 typedef enum {
     OP_DISPATCH_PROCESO = 35,    //pid a ejecutar
     OP_SYSCALL,                  //syscall realizada por el proceso
@@ -48,7 +50,6 @@ typedef enum {
     OP_DESALOJO,                 //proceso desalojado 
 } op_dispatch;
 
-//codigos de operacion de interrupciones (scheduler -> cpu)
 typedef enum {
     OP_INTERRUPT_FIN_QUANTUM = 40,
 } op_interrupt;
@@ -100,7 +101,8 @@ typedef enum{
     OPKM_WRITE,
     OPKM_RESPUESTA_WRITE_OK,
     OPKM_CREAR_SEGMENTO,
-    OPKM_FIN_PROC
+    OPKM_FIN_PROC,
+    OPKM_ELIMINAR_SEGMENTO
 }t_codigoop_kmem;
 
 typedef enum{

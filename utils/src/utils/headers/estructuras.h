@@ -8,6 +8,9 @@
 #include<commons/collections/queue.h>
 #include"serializacion.h"
 #include<pthread.h>
+#include<stdbool.h>
+#include<stdint.h>
+#include<time.h>
 
 typedef enum{
     NEW = 0,
@@ -26,6 +29,7 @@ typedef struct{
     Estado estado;
     int prioridad_original;
     time_t momento_suspension;
+    char* mutex_esperado;   
 }t_pcb;
 
 typedef struct{
@@ -33,12 +37,16 @@ typedef struct{
     int socket;
     int socket_interrupt;
     bool ocupada;
+    bool conectada;              
+    int  motivo_interrupcion;    
+    uint64_t generacion;         
     t_pcb* pcb_actual;
-}t_cpu; // en el anterior tp tenia un semaforo para avisos mas rapidos. REvisar
+}t_cpu;
 
 typedef struct{
     t_cpu* cpu;
     int pid;
+    uint64_t generacion;   
 }t_args_timer;
 
 typedef enum{

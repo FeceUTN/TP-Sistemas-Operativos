@@ -2,6 +2,7 @@
 #define MAIN_H_
 
 #include<stdlib.h>
+#include<stdbool.h>
 #include<commons/config.h>
 #include<commons/log.h>
 #include<headers/conexion.h>
@@ -17,14 +18,13 @@ long puerto_escucha;
 long puerto_kmem;
 char* ip_kmem;
 char* algoritmo_planificacion;
-char** algoritmos_colas; 
+char** algoritmos_colas;
 int quantum_rr;
 char* desalojo_colas;
 int tiempo_suspension;
 int pid_counter;
 int nivel_cmn;
-
-// Variables de comunicación
+bool usa_cmn;
 int respuesta_espacio_global;
 int respuesta_alloc;
 int respuesta_init_proc;
@@ -51,12 +51,14 @@ pthread_mutex_t mutex_cola_new;
 pthread_mutex_t mutex_pid_counter;
 pthread_mutex_t mutex_lista_cpus;
 pthread_mutex_t mutex_lista_procesos_global;
-pthread_mutex_t mutex_planificacion_frenada; //lo que era antes el bool de compactacion en curso, pero eso provocaba espera activa. SI este mutex esta en 0, no puede avanzar en caso de estar haciendo compactacion o bsod
-//revisar igualmente
 pthread_mutex_t mutex_lista_ios;
 pthread_mutex_t mutex_lista_recursos;
 pthread_mutex_t mutex_mem_alloc_km;
 pthread_mutex_t mutex_init_proc_km;
+pthread_mutex_t mutex_espacio_km;
+pthread_mutex_t mutex_gate_planificacion;
+pthread_cond_t  cond_gate_planificacion;
+bool planificacion_pausada;
 
 sem_t sem_eventos_memoria;
 sem_t sem_procesos_en_ready;
