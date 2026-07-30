@@ -16,7 +16,7 @@ extern int socket_conexion;  // a kmem.
 extern t_list* lista_cpus;
 extern t_config* config;
 extern int quantum_rr;
-extern t_queue* colas_multinivel;
+extern t_queue** colas_multinivel;
 extern int nivel_cmn;
 extern t_log* logger;
 extern char* desalojo_colas;

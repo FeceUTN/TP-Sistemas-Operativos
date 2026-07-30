@@ -36,8 +36,11 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     offset += sizeof(int);
     memcpy(buffer->stream + offset, path_proceso, length_path);
 
+    pthread_mutex_lock(&mutex_init_proc_km);
     empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
-    sem_wait(&sem_respuesta_init_proc); 
+    sem_wait(&sem_respuesta_init_proc);
+    int resultado = respuesta_init_proc;
+    pthread_mutex_unlock(&mutex_init_proc_km); 
 
     if(respuesta_init_proc != 1){
         log_error(logger, "Kernel Memory rechazó la creación del proceso %d", pcb->PID);
@@ -76,7 +79,7 @@ void* planificador_largo(){
                 free(pcb);
                 continue;   
             }
-            queue_push(colas_multinivel, pcb);
+            queue_push(colas_multinivel[pcb->prioridad], pcb);
         
         } else {
             queue_push(cola_ready, pcb);
@@ -183,7 +186,7 @@ void evaluar_des_suspension(){
 
             pthread_mutex_lock(&mutex_cola_ready);
             if (nivel_cmn > 0) {
-                queue_push(colas_multinivel, pcb); 
+                queue_push(colas_multinivel[pcb->prioridad], pcb); 
             } else {
                 queue_push(cola_ready, pcb);
             }
@@ -282,18 +285,22 @@ void cmn(){
     while (1) {
         pthread_mutex_lock(&mutex_planificacion_frenada);
         pthread_mutex_unlock(&mutex_planificacion_frenada);
+        sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
  
         int nivel = -1;
         t_pcb* pcb = obtener_proc_mayor_prioridad(&nivel);
  
-        if (pcb == NULL) continue;
- 
+        if (pcb == NULL) {
+            sem_post(&cpus_libres);
+            continue;
+        }
+        
         intentar_desalojo_por_prioridad(pcb);
  
         t_cpu* cpu = elegir_cpu_libre();
         if (cpu == NULL) {
-            list_add_in_index(colas_multinivel->elements,0,pcb); 
+            list_add_in_index(colas_multinivel[pcb->prioridad]->elements, 0, pcb); 
             continue;
         }
  
@@ -397,9 +404,9 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
 
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out){
     for (int i = 0; i < nivel_cmn; i++){
-        if(!queue_is_empty(colas_multinivel)){
+        if(!queue_is_empty(colas_multinivel[i])){
             *nivel_out = i;
-            return queue_pop(colas_multinivel);
+            return queue_pop(colas_multinivel[i]);
         }
     }
     return NULL;
@@ -442,7 +449,7 @@ void finalizar_operacion_io_y_ready(uint32_t pid){
 
             pthread_mutex_lock(&mutex_cola_ready);
             if(nivel_cmn > 0){
-                queue_push(colas_multinivel, pcb);
+                queue_push(colas_multinivel[pcb->prioridad], pcb);
             }else{
                 queue_push(cola_ready, pcb);
             }
