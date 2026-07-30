@@ -61,7 +61,7 @@ int conectar_interrupt(t_config* config, t_log* logger, int cpu_id) {
     return fd;
 }
 
-int conectar_kernel_memory(t_config* config, t_log* logger) {
+int conectar_kernel_memory(t_config* config, t_log* logger, int cpu_id) {
     char* ip = config_get_string_value(config, "IP_KERNEL_MEMORY");
     long puerto = config_get_long_value(config, "PUERTO_KERNEL_MEMORY");
 
@@ -75,6 +75,7 @@ int conectar_kernel_memory(t_config* config, t_log* logger) {
      * handshake HSK_CPU que se hace con el Kernel Scheduler), para que
      * enrute la conexión hacia manejoCPU(). */
     t_buffer* handshake = crear_buffer_dinamico();
+    buffer_agregar_uint32(handshake, cpu_id);
     empaquetar(handshake, fd, CPU);
 
     log_info(logger, "Conexión al Kernel Memory en %s:%ld (fd=%d)", ip, puerto, fd);

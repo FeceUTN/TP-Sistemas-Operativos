@@ -53,7 +53,7 @@ int cpu_inicializar(cpu_state_t* cpu, t_config* config, t_log* logger, const cha
     if (cpu->fd_interrupt < 0) return -1;
 
     // Conexión al Kernel Memory (con handshake CPU)
-    cpu->fd_kernel_memory = conectar_kernel_memory(config, logger);
+    cpu->fd_kernel_memory = conectar_kernel_memory(config, logger, id_numerico);
     if (cpu->fd_kernel_memory < 0) return -1;
 
     if (cpu_pedir_segment_max_size(cpu, logger) < 0) return -1;

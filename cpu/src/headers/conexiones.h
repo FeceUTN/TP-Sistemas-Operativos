@@ -13,7 +13,7 @@ extern t_config* config;
 
 int conectar_dispatch(t_config* config, t_log* logger, int cpu_id);
 int conectar_interrupt(t_config* config, t_log* logger, int cpu_id);
-int conectar_kernel_memory(t_config* config, t_log* logger);
+int conectar_kernel_memory(t_config* config, t_log* logger, int cpu_id);
 
 
 #endif

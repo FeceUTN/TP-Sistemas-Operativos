@@ -120,7 +120,6 @@ void* atender_cliente_nuevo(void* arg){
         pthread_mutex_unlock(&mutex_swap_info);
 
         log_info(logger, "## SWAP Conectado");
-        // manejoSwap(cliente_fd);
         break;
     
     default:
@@ -134,11 +133,6 @@ void* atender_cliente_nuevo(void* arg){
 
 int manejoKScheduler(int cliente_fd){
     int respuesta;
-
-    int valor_inicial = espacioLibre();
-    t_buffer* buffer_inicial = crear_buffer(sizeof(int));
-    agregar_a_buffer(buffer_inicial, &valor_inicial, sizeof(int));
-    empaquetar(buffer_inicial, cliente_fd, OPKM_MEM_LIBRE);
 
     while (1) {
         t_paquete* paquete = recibir_paquete(cliente_fd);
@@ -301,6 +295,13 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
                 pthread_mutex_unlock(&mutex_tabla_procesos);
                 break;
             }
+            case OP_GET_SEGMENT_SIZE: {
+                uint32_t seg_max = (uint32_t) config_get_long_value(config,"SEGMENT_MAX_SIZE");
+                t_buffer* buffer = crear_buffer(sizeof(seg_max));
+                agregar_a_buffer(buffer, &seg_max, sizeof(uint32_t));
+                empaquetar(buffer, cliente_fd, OP_SEGMENT_SIZE_RESPONSE);
+                break;
+            }
             default: {
                 log_error(logger, "Operacion desconocida");
                 respuesta = -1;
@@ -315,25 +316,6 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
     return 0;
 }
 
-/* int manejoSwap(int cliente_fd){
-    while (1) {
-        t_paquete* paquete = recibir_paquete(cliente_fd);
-        if (paquete == NULL) {
-            log_error(logger, "SWAP desconectado inesperadamente");
-            pthread_mutex_lock(&mutex_swap_info);
-            if (swap_info != NULL) {
-                free(swap_info->bitmap_bloques);
-                free(swap_info);
-                swap_info = NULL;
-            }
-            pthread_mutex_unlock(&mutex_swap_info);
-            close(cliente_fd);
-            return -1;
-        }
-        eliminar_paquete(paquete);
-    }
-    return 0;
-} */
 
 void notificar_stick_KScheduler(uint32_t tamanio_stick){
     if (fd_KScheduler < 0){
@@ -343,7 +325,7 @@ void notificar_stick_KScheduler(uint32_t tamanio_stick){
     int espacio = espacioLibre();
     t_buffer* buffer = crear_buffer(sizeof(int));
     agregar_a_buffer(buffer, &espacio, sizeof(int));
-    empaquetar(buffer, fd_KScheduler, OPKM_MEM_LIBRE);
+    empaquetar(buffer, fd_KScheduler, OPKM_NUEVO_STICK);
 }
 
 void notificar_memoria_corrupta(void) {
