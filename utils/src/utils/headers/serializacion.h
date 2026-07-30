@@ -21,7 +21,7 @@ typedef struct{
 }t_buffer;
 
 typedef struct{
-    uint8_t codigo_operacion;
+    uint32_t codigo_operacion;
     t_buffer* buffer;
 }t_paquete;
 

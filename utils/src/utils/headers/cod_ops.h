@@ -35,9 +35,9 @@ typedef enum {
     OP_MEMORY_READ,              // CPU solicita lectura de memoria (dirección FISICA, ya traducida por la MMU de la CPU)
     OP_MEMORY_READ_OK,           // KM responde con los bytes leídos
     OP_MEMORY_WRITE,             // CPU solicita escritura en memoria (dirección FISICA, ya traducida por la MMU de la CPU)
-    OP_MEMORY_WRITE_OK          // KM confirma escritura
+    OP_MEMORY_WRITE_OK,          // KM confirma escritura
     OP_GET_SEGMENT_SIZE,         // CPU -> KM: pide el SEGMENT_MAX_SIZE configurado (una vez, al conectar)
-    OP_SEGMENT_SIZE_RESPONSE,    // KM -> CPU: responde con el SEGMENT_MAX_SIZE (uint32_t)
+    OP_SEGMENT_SIZE_RESPONSE    // KM -> CPU: responde con el SEGMENT_MAX_SIZE (uint32_t)
 } op_kernel_memory;
 
 //codigos de operacion entre ks y cpu
@@ -58,8 +58,8 @@ typedef enum {
     MOTIVO_SYSCALL = 80,
     MOTIVO_FIN_QUANTUM,
     MOTIVO_EXIT,
-    MOTIVO_COMPACTACION
-    MOTIVO_SEG_FAULT,
+    MOTIVO_COMPACTACION,
+    MOTIVO_SEG_FAULT
 } motivo_desalojo;
 
 //tipos de syscall

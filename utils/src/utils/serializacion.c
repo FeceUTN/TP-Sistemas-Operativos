@@ -7,7 +7,7 @@ t_paquete* recibir_paquete(int cliente_fd) {
 
     ssize_t bytes;
 
-    bytes = recv(cliente_fd, &(paquete->codigo_operacion), sizeof(uint8_t), 0);
+    bytes = recv(cliente_fd, &(paquete->codigo_operacion), sizeof(uint32_t), 0);
     if (bytes != sizeof(uint8_t)) {
         free(paquete->buffer);
         free(paquete);
@@ -39,7 +39,7 @@ t_paquete* recibir_paquete(int cliente_fd) {
 void empaquetar(t_buffer* buffer,int cliente_fd, int cod_op){ // se empaqueta y se envia
     t_paquete* paquete = malloc(sizeof(t_paquete));
     
-    paquete->codigo_operacion = (uint8_t)cod_op;
+    paquete->codigo_operacion = (uint32_t)cod_op;
     paquete->buffer= buffer;
 
     void* a_enviar = malloc(buffer->size + sizeof(uint8_t) + sizeof(uint32_t));
