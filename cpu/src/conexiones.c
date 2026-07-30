@@ -6,18 +6,13 @@
 /**
  * Envía el handshake que el Kernel Scheduler espera al conectar:
  *   1) int HSK_CPU  (identifica al cliente como CPU)
- *   2) int cpu_id   (ID numérico de esta instancia de CPU)
+ *   2) int cpu_id   (ID numérico de esta instancia de CPU)s
  */
-static int enviar_handshake_cpu(int fd, int cpu_id, t_log* logger) {
-    int hsk = HSK_CPU;
-    if (send(fd, &hsk, sizeof(int), 0) < 0) {
-        log_error(logger, "Error al enviar handshake HSK_CPU");
-        return -1;
-    }
-    if (send(fd, &cpu_id, sizeof(int), 0) < 0) {
-        log_error(logger, "Error al enviar cpu_id en handshake");
-        return -1;
-    }
+static int enviar_handshake_cpu(int fd, int cpu_id, int opcode, t_log* logger) {
+    t_buffer* handshake = crear_buffer(sizeof(uint32_t));
+    uint32_t id = (uint32_t)cpu_id;
+    agregar_a_buffer(handshake, &id, sizeof(uint32_t));
+    empaquetar(handshake, fd, opcode);
     return 0;
 }
 
@@ -27,17 +22,16 @@ int conectar_dispatch(t_config* config, t_log* logger, int cpu_id) {
 
     int fd = crear_conexion(ip, puerto);
     if (fd < 0) {
-        log_error(logger, "No se pudo conectar al Kernel Scheduler (dispatch) en %s:%ld", ip, puerto);
+        log_error(logger, "No se pudo conectar al Kernel Scheduler (dispatch)...");
         return -1;
     }
 
-    // Enviar handshake que espera el KS
-    if (enviar_handshake_cpu(fd, cpu_id, logger) < 0) {
+    if (enviar_handshake_cpu(fd, cpu_id, HSK_CPU, logger) < 0) {
         close(fd);
         return -1;
     }
 
-    log_info(logger, "Conexión dispatch al Kernel Scheduler en %s:%ld (fd=%d, cpu_id=%d)", ip, puerto, fd, cpu_id);
+    log_info(logger, "Conexión dispatch al Kernel Scheduler... fd=%d", fd);
     return fd;
 }
 
@@ -47,17 +41,16 @@ int conectar_interrupt(t_config* config, t_log* logger, int cpu_id) {
 
     int fd = crear_conexion(ip, puerto);
     if (fd < 0) {
-        log_error(logger, "No se pudo conectar al Kernel Scheduler (interrupt) en %s:%ld", ip, puerto);
+        log_error(logger, "No se pudo conectar al Kernel Scheduler (interrupt)...");
         return -1;
     }
 
-    // Enviar handshake que espera el KS
-    if (enviar_handshake_cpu(fd, cpu_id, logger) < 0) {
+    if (enviar_handshake_cpu(fd, cpu_id, HSK_CPU_INTERRUPT, logger) < 0) {
         close(fd);
         return -1;
     }
 
-    log_info(logger, "Conexión interrupt al Kernel Scheduler en %s:%ld (fd=%d, cpu_id=%d)", ip, puerto, fd, cpu_id);
+    log_info(logger, "Conexión interrupt al Kernel Scheduler... fd=%d", fd);
     return fd;
 }
 

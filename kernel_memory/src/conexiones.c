@@ -132,8 +132,6 @@ void* atender_cliente_nuevo(void* arg){
 }
 
 int manejoKScheduler(int cliente_fd){
-    int respuesta;
-
     while (1) {
         t_paquete* paquete = recibir_paquete(cliente_fd);
         if(paquete == NULL){
@@ -142,17 +140,141 @@ int manejoKScheduler(int cliente_fd){
         }
 
         switch (paquete->codigo_operacion){
-            case OPKM_MEM_LIBRE:
-                respuesta = espacioLibre();
+            
+            case OPKM_MEM_LIBRE: {
+                int respuesta = espacioLibre();
+                t_buffer* mensaje = crear_buffer(sizeof(int));
+                agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ESPACIO);
                 break;
-            default:
-                log_error(logger, "Operacion desconocida");
-                respuesta = -1;
+            }
+            
+            case OPKM_INIT_PROC: {
+                uint32_t pid;
+                int length_path;
+
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &length_path, sizeof(int));
+
+                char* path = malloc(length_path);
+                leer_de_buffer(paquete->buffer, path, length_path);
+
+                t_proceso* proc = crear_proceso(pid, path);
+                int respuesta = 0;
+                
+                if (proc != NULL) {
+                    agregar_proceso(proc);
+                    respuesta = 1; 
+                }
+                free(path);
+
+                t_buffer* mensaje = crear_buffer(sizeof(int));
+                agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_INIT);
                 break;
+            }
+
+            case OPKM_FIN_PROC: {
+                uint32_t pid;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                
+                finalizar_proceso(pid);
+                break;
+            }
+
+            case OPKM_CREAR_SEGMENTO: {
+                uint32_t pid;
+                int id_segmento, tamanio;
+                
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &id_segmento, sizeof(int));
+                leer_de_buffer(paquete->buffer, &tamanio, sizeof(int));
+
+                int res = crear_segmento(pid, id_segmento, tamanio);
+                int respuesta_alloc = 0; 
+                
+                if (res == 0) {
+                    respuesta_alloc = 1; 
+                } else if (res == -2) {
+                    respuesta_alloc = 2; 
+                }
+
+                t_buffer* mensaje = crear_buffer(sizeof(int));
+                agregar_a_buffer(mensaje, &respuesta_alloc, sizeof(int));
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ALLOC);
+                break;
+            }
+
+            case OPKM_WRITE: {
+                uint32_t pid;
+                uint32_t dir_fisica;
+                int tamanio;
+                
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_fisica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &tamanio, sizeof(int));
+                
+                void* datos = malloc(tamanio);
+                leer_de_buffer(paquete->buffer, datos, tamanio);
+
+                escribir_en_sticks(dir_fisica, tamanio, datos);
+                free(datos);
+
+                t_buffer* mensaje = crear_buffer(sizeof(uint32_t));
+                agregar_a_buffer(mensaje, &pid, sizeof(uint32_t));
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_WRITE_OK);
+                break;
+            }
+
+            case OPKM_LECTURA_STDOUT: {
+                uint32_t pid;
+                uint32_t dir_fisica;
+                int tamanio;
+
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_fisica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &tamanio, sizeof(int));
+
+                void* datos_leidos = malloc(tamanio);
+                leer_de_sticks(dir_fisica, tamanio, datos_leidos);
+
+                t_buffer* mensaje = crear_buffer(sizeof(uint32_t) + sizeof(int) + tamanio);
+                agregar_a_buffer(mensaje, &pid, sizeof(uint32_t));
+                agregar_a_buffer(mensaje, &tamanio, sizeof(int));
+                agregar_a_buffer(mensaje, datos_leidos, tamanio);
+
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_LECTURA_STDOUT);
+                free(datos_leidos);
+                break;
+            }
+
+            case OPKM_SUSPEND_PROC: {
+                uint32_t pid;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                
+                suspender_proceso(pid);
+                break;
+            }
+
+            case OPKM_CHECK_ESPACIO_LIBRE: {
+                uint32_t pid;
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                
+                int res = dessuspender_proceso(pid);
+                int respuesta_espacio = (res == 0) ? OPKM_ESPACIO_DISPONIBLE : -1;
+
+                t_buffer* mensaje = crear_buffer(sizeof(int));
+                agregar_a_buffer(mensaje, &respuesta_espacio, sizeof(int));
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ESPACIO);
+                break;
+            }
+
+            default: {
+                log_error(logger, "Operacion desconocida en KScheduler: %d", paquete->codigo_operacion);
+                break;
+            }
         }
-        t_buffer* mensaje = crear_buffer(sizeof(int));
-        agregar_a_buffer(mensaje, &respuesta, sizeof(int));
-        empaquetar(mensaje, cliente_fd, paquete->codigo_operacion);
+        eliminar_paquete(paquete);
     }
     return 0;
 }

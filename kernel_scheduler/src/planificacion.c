@@ -358,7 +358,7 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     buffer->size = sizeof(uint32_t);
     buffer->stream = malloc(buffer->size);
     memcpy(buffer->stream, &(pcb->PID),sizeof(uint32_t));
-    empaquetar(buffer,cpu->socket,OPCPU_SEND_PROC);
+    empaquetar(buffer,cpu->socket,OP_DISPATCH_PROCESO);
 }
 
 void* correr_quantum(void* arg){

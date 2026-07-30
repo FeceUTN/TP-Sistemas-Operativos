@@ -36,22 +36,29 @@ int iniciar_conexion_kmem(char* ip, long puerto){
 void* atender_cliente(void* arg){
     int socket_cliente = *(int*) arg;
     free(arg);
+    uint32_t cpu_id = 0;
 
-    int opcode;
-    int bytes=recv(socket_cliente,&opcode,sizeof(int),MSG_WAITALL);
-    if(bytes<0){
-        //mens error
+    t_paquete* paquete = recibir_paquete(socket_cliente);
+    
+    if(paquete == NULL){
+        log_error(logger, "Error: paquete vacio o corrupto");
         close(socket_cliente);
         return NULL;
     }
 
-    switch(opcode){
+    switch(paquete->codigo_operacion){
         case HSK_CPU:
-            manejar_conexion_cpu_dispatch(socket_cliente);
+            leer_de_buffer(paquete->buffer, &cpu_id, sizeof(uint32_t));
+            log_info(logger, "## CPU %u Conectada", cpu_id);
+            eliminar_paquete(paquete);
+            manejar_conexion_cpu(socket_cliente, cpu_id);
             break;
             
         case HSK_CPU_INTERRUPT:
-            manejar_conexion_cpu_interrupt(socket_cliente);
+            leer_de_buffer(paquete->buffer, &cpu_id, sizeof(uint32_t));
+            log_info(logger, "## CPU %u Conectada (Puerto Interrupt)", cpu_id);
+            eliminar_paquete(paquete);
+            manejar_conexion_cpu_interrupt(socket_cliente, cpu_id);
             break;
 
         case HSK_IO:
@@ -66,15 +73,7 @@ void* atender_cliente(void* arg){
     return NULL;
 }
 
-void manejar_conexion_cpu(int socket_cliente){
-    int cpu_id;
-    int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL); //rev
-    log_info(logger, "## CPU %d Conectada", cpu_id);
-
-    if(bytes<0){
-        log_error(logger,"## NO SE PUDO CONECTAR CPU");
-        return;
-    }
+void manejar_conexion_cpu(int socket_cliente, int cpu_id){
 
     t_cpu* nueva_cpu = malloc(sizeof(t_cpu));
     nueva_cpu->cpu_id = cpu_id;                             
@@ -94,7 +93,9 @@ void manejar_conexion_cpu(int socket_cliente){
         t_paquete* paquete = recibir_paquete(socket_cliente);
 
         if(paquete==NULL){
-            //log error
+            log_error(logger, "Error: paquete vacio o corrupto");
+            close(socket_cliente);
+            return;
             break;
         }
 
@@ -546,15 +547,7 @@ void manejar_conexion_cpu(int socket_cliente){
     close(socket_cliente);
 }
 
-void manejar_conexion_cpu_interrupt(int socket_cliente){
-    int cpu_id;
-    int bytes = recv(socket_cliente, &cpu_id, sizeof(int), MSG_WAITALL); 
-    
-    if(bytes <= 0){
-        log_error(logger,"## NO SE PUDO CONECTAR CPU INTERRUPT");
-        close(socket_cliente);
-        return;
-    }
+void manejar_conexion_cpu_interrupt(int socket_cliente, int cpu_id){    
 
     log_info(logger, "## CPU %d Conectada (Puerto Interrupt)", cpu_id);
 
