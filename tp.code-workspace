@@ -21,12 +21,16 @@
       "path": "swap"
     },
     {
-      "name": "io",
-      "path": "io"
-    },
-    {
       "name": "utils",
       "path": "utils"
+    },
+    {
+      "name": "scripts",
+      "path": "scripts"
+    },
+    {
+      "name": "io",
+      "path": "io"
     }
   ],
   "settings": {
