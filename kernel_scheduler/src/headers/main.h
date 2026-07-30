@@ -53,6 +53,10 @@ pthread_mutex_t mutex_lista_cpus;
 pthread_mutex_t mutex_lista_procesos_global;
 pthread_mutex_t mutex_planificacion_frenada; //lo que era antes el bool de compactacion en curso, pero eso provocaba espera activa. SI este mutex esta en 0, no puede avanzar en caso de estar haciendo compactacion o bsod
 //revisar igualmente
+pthread_mutex_t mutex_lista_ios;
+pthread_mutex_t mutex_lista_recursos;
+pthread_mutex_t mutex_mem_alloc_km;
+pthread_mutex_t mutex_init_proc_km;
 
 sem_t sem_eventos_memoria;
 sem_t sem_procesos_en_ready;

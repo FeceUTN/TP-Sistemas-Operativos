@@ -143,6 +143,10 @@ void inicializar_semaforos(){
     pthread_mutex_init(&mutex_lista_cpus, NULL);
     pthread_mutex_init(&mutex_lista_procesos_global,NULL);
     pthread_mutex_init(&mutex_planificacion_frenada,NULL);
+    pthread_mutex_init(&mutex_lista_ios, NULL);
+    pthread_mutex_init(&mutex_lista_recursos, NULL);
+    pthread_mutex_init(&mutex_mem_alloc_km, NULL);
+    pthread_mutex_init(&mutex_init_proc_km, NULL);
 
     sem_init(&sem_eventos_memoria, 0, 0); 
     sem_init(&sem_procesos_en_ready, 0, 0); 

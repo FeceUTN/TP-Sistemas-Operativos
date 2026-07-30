@@ -109,7 +109,7 @@ void manejar_conexion_cpu(int socket_cliente){
                     log_info(logger, "## (%d) Desalojado por fin de quantum", pcb->PID);
                     pthread_mutex_lock(&mutex_cola_ready);
                     if (nivel_cmn > 0) {
-                        queue_push(colas_multinivel, pcb);
+                        queue_push(colas_multinivel[pcb->prioridad], pcb);
                     } else {
                         queue_push(cola_ready, pcb);
                     }
@@ -329,7 +329,7 @@ void manejar_conexion_cpu(int socket_cliente){
 
                             pthread_mutex_lock(&mutex_cola_ready);
                             if (nivel_cmn > 0) {
-                                queue_push(colas_multinivel, pcb_desb);
+                                queue_push(colas_multinivel[pcb_desb->prioridad], pcb_desb);
                             } else {
                                 queue_push(cola_ready, pcb_desb);
                             }
@@ -357,7 +357,7 @@ void manejar_conexion_cpu(int socket_cliente){
 
                     pthread_mutex_lock(&mutex_cola_ready);
                     if (nivel_cmn > 0){
-                        list_add_in_index(colas_multinivel->elements, 0, pcb);
+                        list_add_in_index(colas_multinivel[pcb->prioridad]->elements, 0, pcb);
                     }else{
                         list_add_in_index(cola_ready->elements, 0, pcb);
                     }
@@ -832,7 +832,7 @@ void mandar_mensaje_liberar_memoria(uint32_t pid){
     buffer->stream= malloc(buffer->size);
 
     memcpy(buffer->stream,&pid,sizeof(uint32_t));
-    empaquetar(buffer,socket_conexion,OPKM_FINALIZAR_PROCESO);
+    empaquetar(buffer,socket_conexion,OPKM_FIN_PROC);
 }
 
 void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){

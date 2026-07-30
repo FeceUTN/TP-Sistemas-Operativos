@@ -15,6 +15,7 @@ extern t_log* logger;
 extern t_list* lista_ios;
 extern t_list* lista_blocked;
 extern t_queue* cola_ready;
+extern t_queue** colas_multinivel;
 extern t_list* lista_recursos;
 extern int respuesta_espacio_global;
 extern int respuesta_alloc;
@@ -26,6 +27,10 @@ extern sem_t sem_fin_compactacion;
 
 extern pthread_mutex_t mutex_planificacion_frenada;
 extern pthread_mutex_t mutex_lista_procesos_global;
+extern pthread_mutex_t mutex_lista_ios;
+extern pthread_mutex_t mutex_lista_recursos;
+extern pthread_mutex_t mutex_mem_alloc_km;
+extern pthread_mutex_t mutex_init_proc_km;
 
 typedef enum{
     SYS_INIT_PROC

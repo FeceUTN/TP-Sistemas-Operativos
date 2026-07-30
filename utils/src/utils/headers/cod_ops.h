@@ -98,7 +98,8 @@ typedef enum{
     OPKM_RESPUESTA_LECTURA_STDOUT,
     OPKM_WRITE,
     OPKM_RESPUESTA_WRITE_OK,
-    OPKM_CREAR_SEGMENTO
+    OPKM_CREAR_SEGMENTO,
+    OPKM_FIN_PROC
 }t_codigoop_kmem;
 
 typedef enum{

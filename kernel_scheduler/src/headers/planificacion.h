@@ -41,6 +41,11 @@ extern pthread_mutex_t mutex_pid_counter;
 extern pthread_mutex_t mutex_lista_cpus;
 extern pthread_mutex_t mutex_planificacion_frenada;
 extern pthread_mutex_t mutex_lista_procesos_global;
+extern pthread_mutex_t mutex_lista_ios;
+extern pthread_mutex_t mutex_lista_recursos;
+extern pthread_mutex_t mutex_mem_alloc_km;
+extern pthread_mutex_t mutex_init_proc_km;
+
 
 extern sem_t sem_eventos_memoria;
 extern sem_t sem_procesos_en_ready;
