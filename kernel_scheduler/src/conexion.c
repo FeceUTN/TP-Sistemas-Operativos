@@ -264,6 +264,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
 
                         pcb->estado = BLOCKED;
                         pthread_mutex_lock(&mutex_lista_blocked);
+                        uint64_t seq_bloqueo = ++pcb->block_seq;
                         list_add(lista_blocked, pcb);
                         pthread_mutex_unlock(&mutex_lista_blocked);
                         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->PID);
@@ -286,7 +287,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                                 enviar_pid_y_parametro(modulo_io->socket, OP_IO_SLEEP, (uint32_t)pcb->PID, (uint32_t)tiempo);
                             }
                             pthread_mutex_unlock(&mutex_lista_ios);
-                            lanzar_timer_suspension(pcb->PID);
+                            lanzar_timer_suspension(pcb->PID, seq_bloqueo);
                         }else{
                             pthread_mutex_unlock(&mutex_lista_ios);
                             log_error(logger, "## No hay modulo SLEEP conectado - Finalizando (%d)", pcb->PID);
@@ -323,6 +324,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
 
                         pcb->estado = BLOCKED;
                         pthread_mutex_lock(&mutex_lista_blocked);
+                        uint64_t seq_bloqueo = ++pcb->block_seq;
                         list_add(lista_blocked, pcb);
                         pthread_mutex_unlock(&mutex_lista_blocked);
                         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->PID);
@@ -355,7 +357,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                                                               (int)tam, OPKM_LECTURA_STDOUT);
                                 }
                             }
-                            lanzar_timer_suspension(pcb->PID);
+                            lanzar_timer_suspension(pcb->PID, seq_bloqueo);
                         }else{
                             pthread_mutex_unlock(&mutex_lista_ios);
                             log_error(logger, "## No hay modulo %s conectado - Finalizando (%d)",
@@ -418,6 +420,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             pthread_mutex_unlock(&mutex_lista_recursos);
 
                             pthread_mutex_lock(&mutex_lista_blocked);
+                            pcb->block_seq++;   // invalida timers de bloqueos anteriores
                             list_add(lista_blocked, pcb);
                             pthread_mutex_unlock(&mutex_lista_blocked);
 
@@ -487,16 +490,6 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                         }
                         marcar_espera_kmem(cpu, true);
 
-                        /* crear_segmento() del lado de Kernel Memory ya resuelve todo
-                         * sincronicamente -- incluida una eventual compactacion interna --
-                         * antes de contestar OPKM_RESPUESTA_ALLOC. No existe un estado
-                         * intermedio "estoy compactando, esperame" que haya que sondear
-                         * con sem_fin_compactacion: para esta CPU, respuesta_alloc==2
-                         * significa "ni compactando entra" (crear_segmento devolvio -2
-                         * sin haber intentado compactar), tan terminal como cualquier
-                         * otro fallo. Esperar sem_fin_compactacion aca colgaba para
-                         * siempre, porque Kernel Memory nunca dispara esa notificacion
-                         * en este caso. */
                         pthread_mutex_lock(&mutex_mem_alloc_km);
                         solicitar_creacion_segmento((uint32_t)pcb->PID, (int)id_seg, (int)tam);
                         sem_wait(&sem_respuesta_alloc);
@@ -507,6 +500,35 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
 
                         if(resultado == 1){
                             mandar_proc_a_cpu(pcb, cpu);
+
+                        }else if(resultado == 2 || resultado == 3){
+                            pcb->alloc_pendiente = true;
+                            pcb->alloc_seg_id = (int)id_seg;
+                            pcb->alloc_tam = (int)tam;
+
+                            pcb->estado = BLOCKED;
+                            pthread_mutex_lock(&mutex_lista_blocked);
+                            pcb->block_seq++;
+                            list_add(lista_blocked, pcb);
+                            pthread_mutex_unlock(&mutex_lista_blocked);
+
+                            log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->PID);
+                            if(resultado == 3){
+                                log_warning(logger,
+                                    "## (%d) Excede memoria total - se requiere conectar un nuevo Memory Stick (segmento %lu de %lu bytes)",
+                                    pcb->PID, id_seg, tam);
+                            }else{
+                                log_info(logger,
+                                    "## (%d) Sin memoria disponible para el segmento %lu de %lu bytes - queda esperando",
+                                    pcb->PID, id_seg, tam);
+                            }
+
+                            pthread_mutex_lock(&mutex_lista_espera_memoria);
+                            list_add(lista_espera_memoria, pcb);
+                            pthread_mutex_unlock(&mutex_lista_espera_memoria);
+
+                            liberar_cpu(cpu);
+
                         }else{
                             log_error(logger, "## (%d) Out of Memory", pcb->PID);
                             pcb->estado = EXIT;

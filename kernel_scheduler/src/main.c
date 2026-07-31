@@ -114,6 +114,7 @@ void inicializar_recursos(char* ruta_config){
     lista_susp_block = list_create();
     lista_susp_ready = list_create();
     lista_procesos_global = list_create();
+    lista_espera_memoria = list_create();
 
     pid_counter = 0;
 
@@ -129,6 +130,10 @@ void crear_primer_proceso(char* ruta){
     pcb->prioridad_original=0;
     pcb->momento_suspension=0;
     pcb->mutex_esperado=NULL;
+    pcb->block_seq=0;
+    pcb->alloc_pendiente=false;
+    pcb->alloc_seg_id=0;
+    pcb->alloc_tam=0;
 
     pthread_mutex_lock(&mutex_lista_procesos_global);
     list_add(lista_procesos_global,pcb);
@@ -174,6 +179,7 @@ void inicializar_semaforos(){
     pthread_mutex_init(&mutex_pid_counter, NULL);
     pthread_mutex_init(&mutex_lista_cpus, NULL);
     pthread_mutex_init(&mutex_lista_procesos_global,NULL);
+    pthread_mutex_init(&mutex_lista_espera_memoria, NULL);
     pthread_mutex_init(&mutex_lista_ios, NULL);
     pthread_mutex_init(&mutex_lista_recursos, NULL);
     pthread_mutex_init(&mutex_mem_alloc_km, NULL);
@@ -273,6 +279,11 @@ void liberar_recursos_scheduler(void) {
     if (lista_susp_ready) { list_destroy(lista_susp_ready); lista_susp_ready = NULL; }
     pthread_mutex_unlock(&mutex_lista_susp_ready);
 
+    // Solo referencia PCBs de lista_procesos_global: se destruye sin liberar elementos.
+    pthread_mutex_lock(&mutex_lista_espera_memoria);
+    if (lista_espera_memoria) { list_destroy(lista_espera_memoria); lista_espera_memoria = NULL; }
+    pthread_mutex_unlock(&mutex_lista_espera_memoria);
+
     pthread_mutex_lock(&mutex_lista_procesos_global);
     if (lista_procesos_global) {
         list_destroy_and_destroy_elements(lista_procesos_global, liberar_pcb_estructura);
@@ -285,6 +296,7 @@ void liberar_recursos_scheduler(void) {
     pthread_mutex_destroy(&mutex_lista_blocked);
     pthread_mutex_destroy(&mutex_lista_susp_block);
     pthread_mutex_destroy(&mutex_lista_susp_ready);
+    pthread_mutex_destroy(&mutex_lista_espera_memoria);
     pthread_mutex_destroy(&mutex_cola_ready);
     pthread_mutex_destroy(&mutex_cola_new);
     pthread_mutex_destroy(&mutex_pid_counter);

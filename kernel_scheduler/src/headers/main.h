@@ -42,6 +42,7 @@ t_list* lista_recursos;
 t_list* lista_susp_block;
 t_list* lista_susp_ready;
 t_list* lista_procesos_global;
+t_list* lista_espera_memoria;
 
 pthread_mutex_t mutex_lista_blocked;
 pthread_mutex_t mutex_lista_susp_block;
@@ -51,6 +52,7 @@ pthread_mutex_t mutex_cola_new;
 pthread_mutex_t mutex_pid_counter;
 pthread_mutex_t mutex_lista_cpus;
 pthread_mutex_t mutex_lista_procesos_global;
+pthread_mutex_t mutex_lista_espera_memoria;
 pthread_mutex_t mutex_lista_ios;
 pthread_mutex_t mutex_lista_recursos;
 pthread_mutex_t mutex_mem_alloc_km;
