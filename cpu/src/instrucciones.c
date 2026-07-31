@@ -7,6 +7,7 @@
 #include <utils/headers/cod_ops.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 static uint32_t valor_para_log(const void* datos, uint32_t tamanio) {
     uint32_t valor = 0;
@@ -242,13 +243,53 @@ static resultado_ejecucion exec_sleep(cpu_state_t* cpu, instruccion_t* inst) {
     return RESULTADO_SYSCALL;
 }
 
-static resultado_ejecucion exec_stdout(cpu_state_t* cpu, instruccion_t* inst) {
-    preparar_syscall(cpu, SYSCALL_STDOUT, inst);
+static bool resolver_dir_y_tamanio(cpu_state_t* cpu, instruccion_t* inst, t_log* logger, uint32_t* dir_fisica_out, uint32_t* tamanio_out) {
+    if (inst->argc < 2) {
+        log_error(logger, "PID: %u - Instrucción con argumentos insuficientes: %s",
+                  cpu->contexto.pid, inst->instruccion_str);
+        return false;
+    }
+
+    bool ok_dir, ok_tam;
+    uint32_t dir_logica = registro_obtener_valor(&cpu->contexto.registros, inst->args[0], &ok_dir);
+    uint32_t tamanio = registro_obtener_valor(&cpu->contexto.registros, inst->args[1], &ok_tam);
+    if (!ok_dir || !ok_tam) {
+        log_error(logger, "PID: %u - Registro inválido en '%s' ('%s','%s')",
+                  cpu->contexto.pid, inst->instruccion_str, inst->args[0], inst->args[1]);
+        return false;
+    }
+
+    if (!mmu_traducir_direccion(cpu, dir_logica, tamanio, dir_fisica_out, logger)) {
+        return false;
+    }
+
+    *tamanio_out = tamanio;
+    return true;
+}
+
+static resultado_ejecucion exec_stdout(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
+    uint32_t dir_fisica, tamanio;
+    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_fisica, &tamanio)) {
+        return RESULTADO_SEG_FAULT;
+    }
+
+    cpu->ultima_syscall.tipo = SYSCALL_STDOUT;
+    cpu->ultima_syscall.argc = 2;
+    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_fisica);
+    snprintf(cpu->ultima_syscall.args[1], MAX_LARGO_ARGS, "%u", tamanio);
     return RESULTADO_SYSCALL;
 }
 
-static resultado_ejecucion exec_stdin(cpu_state_t* cpu, instruccion_t* inst) {
-    preparar_syscall(cpu, SYSCALL_STDIN, inst);
+static resultado_ejecucion exec_stdin(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
+    uint32_t dir_fisica, tamanio;
+    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_fisica, &tamanio)) {
+        return RESULTADO_SEG_FAULT;
+    }
+
+    cpu->ultima_syscall.tipo = SYSCALL_STDIN;
+    cpu->ultima_syscall.argc = 2;
+    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_fisica);
+    snprintf(cpu->ultima_syscall.args[1], MAX_LARGO_ARGS, "%u", tamanio);
     return RESULTADO_SYSCALL;
 }
 
@@ -275,8 +316,8 @@ resultado_ejecucion ejecutar_instruccion(cpu_state_t* cpu, instruccion_t* inst, 
         case INST_MEM_ALLOC:    return exec_mem_alloc(cpu, inst);
         case INST_MEM_FREE:     return exec_mem_free(cpu, inst);
         case INST_SLEEP:        return exec_sleep(cpu, inst);
-        case INST_STDOUT:       return exec_stdout(cpu, inst);
-        case INST_STDIN:        return exec_stdin(cpu, inst);
+        case INST_STDOUT:       return exec_stdout(cpu, inst, logger);
+        case INST_STDIN:        return exec_stdin(cpu, inst, logger);
         case INST_INIT_PROC:    return exec_init_proc(cpu, inst);
         case INST_EXIT:         return RESULTADO_EXIT;
         default:

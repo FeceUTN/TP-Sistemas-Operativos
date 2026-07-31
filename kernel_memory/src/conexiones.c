@@ -118,8 +118,10 @@ void* atender_cliente_nuevo(void* arg){
             swap_info->cant_bloques = tamanio_total_swap / tamanio_bloque;
         } else {
             log_error(logger, "Division entre cero");
+            swap_info->cant_bloques = 0;
         }
         swap_info->bitmap_bloques = calloc(swap_info->cant_bloques, 1);
+        swap_info->proximo_bloque_libre = 0;
         pthread_mutex_unlock(&mutex_swap_info);
 
         log_info(logger, "## SWAP Conectado");

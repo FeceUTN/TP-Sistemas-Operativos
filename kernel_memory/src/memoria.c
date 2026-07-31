@@ -143,12 +143,33 @@ bool ordenar_por_base(void* a, void* b) {
     return ((t_segmento*)a)->base < ((t_segmento*)b)->base;
 }
 
+/* tabla_procesos guarda tanto t_proceso* (clave "<pid>") como t_dictionary*
+ * con la info de swap de procesos suspendidos (clave "<pid>_swap", ver
+ * suspender_proceso). dictionary_elements() trae los dos tipos mezclados,
+ * asi que hay que filtrar por la clave para no castear un t_dictionary*
+ * como si fuera un t_proceso* (eso corrompe memoria: ver obtener_huecos_libres
+ * y compactar_memoria). */
+static t_list* obtener_procesos_reales() {
+    t_list* resultado = list_create();
+
+    void agregar_si_es_proceso(char* key, void* value) {
+        size_t len = strlen(key);
+        bool es_entrada_swap = (len > 5 && strcmp(key + len - 5, "_swap") == 0);
+        if (!es_entrada_swap) {
+            list_add(resultado, value);
+        }
+    }
+
+    dictionary_iterator(tabla_procesos, agregar_si_es_proceso);
+    return resultado;
+}
+
 t_list* obtener_huecos_libres() {
     t_list* huecos = list_create();
     uint32_t total = memoria_total_disponible();
     t_list* segmentos_activos = list_create();
 
-    t_list* procesos = dictionary_elements(tabla_procesos);
+    t_list* procesos = obtener_procesos_reales();
     for (int i = 0; i < list_size(procesos); i++) {
         t_proceso* proc = (t_proceso*) list_get(procesos, i);
         if (proc->contexto != NULL) {
@@ -255,7 +276,7 @@ void compactar_memoria(void){
 
     t_list* todos = list_create();
 
-    t_list* procesos = dictionary_elements(tabla_procesos);
+    t_list* procesos = obtener_procesos_reales();
     for (int i = 0; i < list_size(procesos); i++) {
         t_proceso* proc = list_get(procesos, i);
         if (proc->contexto == NULL) continue;
@@ -358,8 +379,15 @@ int suspender_proceso(uint32_t pid) {
         info->bloques = malloc(sizeof(uint32_t) * cant_bloques);
  
         void* buffer = malloc(tam);
-        leer_de_sticks(seg->base, tam, buffer);
- 
+        if (leer_de_sticks(seg->base, tam, buffer) < 0) {
+            log_error(logger, "PID: %u - No se pudo leer el segmento %u para suspenderlo", pid, seg->id);
+            free(buffer);
+            free(info->bloques);
+            free(info);
+            dictionary_destroy(swap_segs);
+            return -1;
+        }
+
         uint32_t bytes_restantes = tam;
         for (uint32_t b = 0; b < cant_bloques; b++) {
             int bloque_num = asignar_un_bloque_swap();
