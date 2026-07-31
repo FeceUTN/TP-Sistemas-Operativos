@@ -423,6 +423,7 @@ void mandar_proc_a_cpu(t_pcb* pcb, t_cpu* cpu){
     cpu->pcb_actual = pcb;
     cpu->ocupada = true;
     cpu->motivo_interrupcion = INT_NINGUNA;
+    cpu->en_espera_kmem = false;
     cpu->generacion++;
     int socket_dispatch = cpu->socket;
     pthread_mutex_unlock(&mutex_lista_cpus);

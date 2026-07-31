@@ -230,6 +230,18 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     break;
                 }
 
+                /* Desde que la CPU manda cualquier syscall ya abandono su
+                 * ciclo_instruccion (ver protocolo: la syscall siempre libera el
+                 * loop de la CPU, que vuelve a esperar el proximo dispatch). Hasta
+                 * que este hilo llegue a mandar_proc_a_cpu()/liberar_cpu() mas
+                 * abajo, cpu->ocupada sigue en true pero no hay nadie del otro
+                 * lado que pueda responder a una interrupcion de compactacion.
+                 * Sin esto, ejecutar_compactacion() puede agarrar a la CPU en esa
+                 * ventana (para CUALQUIER syscall, no solo las que hablan con
+                 * Kernel Memory) y quedar esperando un OP_DESALOJO que nunca
+                 * llega. mandar_proc_a_cpu()/liberar_cpu() apagan el flag. */
+                marcar_espera_kmem(cpu, true);
+
                 switch(tipo){
 
                     case SYSCALL_INIT_PROC:{
@@ -239,12 +251,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             if(!parsear_numero(args[1], &prioridad)){
                                 log_error(logger, "INIT_PROC con prioridad no numerica: '%s'", args[1]);
                             }else{
-                                /* gestionar_creacion_proceso hace un ida-y-vuelta
-                                 * sincronico con Kernel Memory (OPKM_INIT_PROC); esta
-                                 * CPU no esta ejecutando nada mientras tanto. */
-                                marcar_espera_kmem(cpu, true);
                                 gestionar_creacion_proceso(args[0], (int)prioridad);
-                                marcar_espera_kmem(cpu, false);
                             }
                         }else{
                             log_error(logger, "INIT_PROC con argumentos insuficientes (argc=%d)", argc);
@@ -488,15 +495,11 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             mandar_proc_a_cpu(pcb, cpu);
                             break;
                         }
-                        marcar_espera_kmem(cpu, true);
-
                         pthread_mutex_lock(&mutex_mem_alloc_km);
                         solicitar_creacion_segmento((uint32_t)pcb->PID, (int)id_seg, (int)tam);
                         sem_wait(&sem_respuesta_alloc);
                         int resultado = respuesta_alloc;
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
-
-                        marcar_espera_kmem(cpu, false);
 
                         if(resultado == 1){
                             mandar_proc_a_cpu(pcb, cpu);
@@ -552,14 +555,10 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             break;
                         }
 
-                        marcar_espera_kmem(cpu, true);
-
                         pthread_mutex_lock(&mutex_mem_alloc_km);
                         solicitar_eliminacion_segmento((uint32_t)pcb->PID, (int)id_seg);
                         sem_wait(&sem_respuesta_alloc);
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
-
-                        marcar_espera_kmem(cpu, false);
 
                         sem_post(&sem_eventos_memoria);
                         mandar_proc_a_cpu(pcb, cpu);
