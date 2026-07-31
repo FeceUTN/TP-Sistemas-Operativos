@@ -1,4 +1,24 @@
 #include <headers/main.h>
+#include <signal.h>
+
+static int fd_kmemory_global = -1;
+static int server_fd_global = -1;
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando Memory Stick '%s' de forma segura...",
+                          identificador_ms ? identificador_ms : "?");
+
+    if (server_fd_global > 0) { close(server_fd_global); server_fd_global = -1; }
+    if (fd_kmemory_global > 0) { close(fd_kmemory_global); fd_kmemory_global = -1; }
+    if (memoria_principal) { free(memoria_principal); memoria_principal = NULL; }
+
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_SUCCESS);
+}
 
 /*Extrae el número del final del identificador
 "memStick1" -> 1
@@ -61,6 +81,9 @@ char* generar_config(const char* ruta_config_base, const char* identificador, lo
 
 // Uso: ./bin/memory_stick [Archivo Config] [Tamanio] [Delay ms] [Identificador]
 int main(int argc, char* argv[]) {
+    signal(SIGINT, manejar_cierre);
+    signal(SIGTERM, manejar_cierre);
+
     if (argc < 5) {
         printf("Error al iniciar Memory Stick: faltan argumentos.\n");
         printf("Uso: %s [Archivo Config] [Tamanio] [Delay ms] [Identificador]\n", argv[0]);
@@ -96,6 +119,7 @@ int main(int argc, char* argv[]) {
         free(memoria_principal);
         return EXIT_FAILURE;
     }
+    fd_kmemory_global = fd_kmemory;
 
     // Inicia servidor para CPUs.
     int server_fd = crear_server();
@@ -105,13 +129,17 @@ int main(int argc, char* argv[]) {
         close(fd_kmemory);
         return EXIT_FAILURE;
     }
+    server_fd_global = server_fd;
 
     // Loop: acepta CPUs en hilos separados (bloqueante).
     loop_servidor(server_fd);
 
     free(memoria_principal);
+    memoria_principal = NULL;
     close(fd_kmemory);
     close(server_fd);
+    fd_kmemory_global = -1;
+    server_fd_global = -1;
     config_destroy(config);
     log_destroy(logger);
     return EXIT_SUCCESS;

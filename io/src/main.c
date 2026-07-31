@@ -3,8 +3,23 @@
 #include "headers/handlers.h"
 #include <utils/headers/serializacion.h>
 #include <utils/headers/cod_ops.h>
+#include <signal.h>
 
 void inicializarRecursosIO(char* ruta_config, char* tipo_str_io);
+
+static int fd_scheduler_global = -1;
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando módulo IO de forma segura...");
+
+    if (fd_scheduler_global > 0) close(fd_scheduler_global);
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_SUCCESS);
+}
 
 //Leer tipo de IO
 static io_type_t leer_tipo(const char* tipo_str_io) {
@@ -71,6 +86,9 @@ static void bucle_io(int fd_scheduler, io_type_t tipo) {
 //Uso: ./bin/io [Archivo Config] [Tipo]
 //Tipo: STDIN | STDOUT | SLEEP
 int main(int argc, char* argv[]){
+    signal(SIGINT, manejar_cierre);
+    signal(SIGTERM, manejar_cierre);
+
     if(argc<3){
         printf("Error al iniciar IO: faltan argumentos.\n");
         printf("Uso: %s [Archivo Config] [Tipo]\n", argv[0]);
@@ -104,6 +122,7 @@ int main(int argc, char* argv[]){
         log_destroy(logger);
         return EXIT_FAILURE;
     }
+    fd_scheduler_global = fd_scheduler;
 
     /*log_info(logger, "Conexión establecida con Kernel Scheduler.");*/
 
@@ -111,6 +130,7 @@ int main(int argc, char* argv[]){
     bucle_io(fd_scheduler, tipo);
 
     close(fd_scheduler);
+    fd_scheduler_global = -1;
     config_destroy(config);
     log_destroy(logger);
 

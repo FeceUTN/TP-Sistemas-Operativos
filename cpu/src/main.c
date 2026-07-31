@@ -1,11 +1,37 @@
 #include "headers/main.h"
 #include "headers/cpu.h"
 #include "headers/structs.h"
+#include <signal.h>
 
 
 static void inicializar_logger_y_config(const char* ruta_config, const char* cpu_id);
 
+static cpu_state_t cpu;
+static volatile sig_atomic_t cpu_inicializada = 0;
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) {
+        log_info(logger, "Señal de interrupción recibida. Cerrando CPU [%s] de forma segura...",
+                 cpu.cpu_id ? cpu.cpu_id : "?");
+    }
+
+    if (cpu_inicializada) {
+        cpu_destruir(&cpu);
+        cpu_inicializada = 0;
+    }
+
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_SUCCESS);
+}
+
 int main(int argc, char* argv[]) {
+    signal(SIGINT, manejar_cierre);
+    signal(SIGTERM, manejar_cierre);
+
     if (argc < 2) {
         fprintf(stderr, "Uso: %s <ruta_config> [cpu_id]\n", argv[0]);
         return EXIT_FAILURE;
@@ -16,19 +42,20 @@ int main(int argc, char* argv[]) {
 
     inicializar_logger_y_config(ruta_config, cpu_id);
 
-   
-    cpu_state_t cpu;
+
     if (cpu_inicializar(&cpu, config, logger, cpu_id) < 0) {
         log_error(logger, "Error fatal al inicializar CPU [%s]", cpu_id);
         log_destroy(logger);
         config_destroy(config);
         return EXIT_FAILURE;
     }
+    cpu_inicializada = 1;
 
     cpu_loop_principal(&cpu, logger);
 
-   
+
     cpu_destruir(&cpu);
+    cpu_inicializada = 0;
     log_destroy(logger);
     config_destroy(config);
 

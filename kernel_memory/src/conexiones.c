@@ -316,7 +316,27 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
 
     notificar_stick_KScheduler(tamanio_stick);
 
-    return 0;
+    while(1){
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+        
+        if(paquete == NULL){
+            log_error(logger, "Se perdió la conexión con el Memory Stick (FD: %d).", cliente_fd);
+            notificar_memoria_corrupta();
+            break;
+        }
+
+        switch(paquete->codigo_operacion){
+            
+            default:
+                log_warning(logger, "Operación desconocida desde Memory Stick: %d", paquete->codigo_operacion);
+                break;
+        }
+        
+        eliminar_paquete(paquete);
+    }
+
+    close(cliente_fd);
+    return -1;
 }
 
 int manejoCPU(int cliente_fd, uint32_t cpu_id) {

@@ -1,6 +1,26 @@
 #include <headers/main.h>
+#include <signal.h>
+
+static int fd_kmemory_global = -1;
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando SWAP de forma segura...");
+
+    if (fd_kmemory_global > 0) { close(fd_kmemory_global); fd_kmemory_global = -1; }
+    if (swap_file) { fclose(swap_file); swap_file = NULL; }
+
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_SUCCESS);
+}
 
 int main(int argc, char* argv[]) {
+    signal(SIGINT, manejar_cierre);
+    signal(SIGTERM, manejar_cierre);
+
     if (argc < 2) {
         printf("Error al iniciar SWAP: faltan argumentos.\n");
         printf("Uso: %s [Archivo Config]\n", argv[0]);
@@ -35,13 +55,17 @@ int main(int argc, char* argv[]) {
     if (fd_kmemory < 0) {
         log_error(logger, "No se pudo conectar al Kernel Memory. Abortando.");
         fclose(swap_file);
+        swap_file = NULL;
         return EXIT_FAILURE;
     }
+    fd_kmemory_global = fd_kmemory;
 
     loop_swap(fd_kmemory);
 
     fclose(swap_file);
+    swap_file = NULL;
     close(fd_kmemory);
+    fd_kmemory_global = -1;
     config_destroy(config);
     log_destroy(logger);
 

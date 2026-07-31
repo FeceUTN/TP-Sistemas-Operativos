@@ -74,4 +74,11 @@ void inicializar_recursos(char* ruta_config);
 void crear_primer_proceso(char* ruta);
 void inicializar_semaforos();
 
+void liberar_recursos_scheduler(void);
+void manejar_cierre(int senial);
+void liberar_io_estructura(void* value);
+void liberar_recurso_estructura(void* value);
+void liberar_cpu_estructura(void* value);
+void liberar_pcb_estructura(void* value);
+void liberar_recursos_scheduler(void);
 #endif

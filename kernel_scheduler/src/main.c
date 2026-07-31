@@ -1,7 +1,26 @@
 #include"headers/main.h"
+#include<signal.h>
+#include<unistd.h>
+#include<commons/string.h>
+
+void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando Kernel Scheduler de forma segura...");
+
+    liberar_recursos_scheduler();
+
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_SUCCESS);
+}
 
 int main(int argc, char* argv[]) {
-    if(argc<3){ 
+    signal(SIGINT, manejar_cierre);
+    signal(SIGTERM, manejar_cierre);
+
+    if(argc<3){
         printf("Error al iniciar Kernel Scheduler, falta de argumentos");
         return EXIT_FAILURE;
     }
@@ -176,4 +195,116 @@ void inicializar_semaforos(){
     sem_init(&sem_respuesta_init_proc, 0, 0);
 
     log_info(logger, "Sincronizacion (Mutex y Semaforos) inicializada correctamente.");
+}
+
+// --------------- LIBERACION DE RECURSOS (shutdown) --------------------------
+
+void liberar_io_estructura(void* value) {
+    t_io* io = (t_io*) value;
+    if (!io) return;
+    if (io->socket > 0) close(io->socket);
+    free(io->nombre);
+    if (io->peticion_actual) free(io->peticion_actual);
+    if (io->cola_peticiones) queue_destroy_and_destroy_elements(io->cola_peticiones, free);
+    free(io);
+}
+
+void liberar_recurso_estructura(void* value) {
+    t_recurso* r = (t_recurso*) value;
+    if (!r) return;
+    free(r->nombre);
+    if (r->cola_bloqueados) queue_destroy(r->cola_bloqueados);
+    pthread_mutex_destroy(&r->mutex_recursos);
+    free(r);
+}
+
+void liberar_cpu_estructura(void* value) {
+    t_cpu* cpu = (t_cpu*) value;
+    if (!cpu) return;
+    if (cpu->socket > 0) close(cpu->socket);
+    if (cpu->socket_interrupt > 0) close(cpu->socket_interrupt);
+    free(cpu);
+}
+
+ void liberar_pcb_estructura(void* value) {
+    liberar_pcb((t_pcb*) value);
+}
+
+void liberar_recursos_scheduler(void) {
+    if (server_fd > 0) { close(server_fd); server_fd = -1; }
+    if (socket_conexion > 0) { close(socket_conexion); socket_conexion = -1; }
+
+    pthread_mutex_lock(&mutex_lista_cpus);
+    if (lista_cpus) { list_destroy_and_destroy_elements(lista_cpus, liberar_cpu_estructura); lista_cpus = NULL; }
+    pthread_mutex_unlock(&mutex_lista_cpus);
+
+    pthread_mutex_lock(&mutex_lista_ios);
+    if (lista_ios) { list_destroy_and_destroy_elements(lista_ios, liberar_io_estructura); lista_ios = NULL; }
+    pthread_mutex_unlock(&mutex_lista_ios);
+
+    pthread_mutex_lock(&mutex_lista_recursos);
+    if (lista_recursos) { list_destroy_and_destroy_elements(lista_recursos, liberar_recurso_estructura); lista_recursos = NULL; }
+    pthread_mutex_unlock(&mutex_lista_recursos);
+
+    pthread_mutex_lock(&mutex_cola_new);
+    if (cola_new) { queue_destroy(cola_new); cola_new = NULL; }
+    pthread_mutex_unlock(&mutex_cola_new);
+
+    pthread_mutex_lock(&mutex_cola_ready);
+    if (cola_ready) { queue_destroy(cola_ready); cola_ready = NULL; }
+    if (colas_multinivel) {
+        for (int i = 0; i < nivel_cmn; i++) {
+            if (colas_multinivel[i]) queue_destroy(colas_multinivel[i]);
+        }
+        free(colas_multinivel);
+        colas_multinivel = NULL;
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
+
+    pthread_mutex_lock(&mutex_lista_blocked);
+    if (lista_blocked) { list_destroy(lista_blocked); lista_blocked = NULL; }
+    pthread_mutex_unlock(&mutex_lista_blocked);
+
+    pthread_mutex_lock(&mutex_lista_susp_block);
+    if (lista_susp_block) { list_destroy(lista_susp_block); lista_susp_block = NULL; }
+    pthread_mutex_unlock(&mutex_lista_susp_block);
+
+    pthread_mutex_lock(&mutex_lista_susp_ready);
+    if (lista_susp_ready) { list_destroy(lista_susp_ready); lista_susp_ready = NULL; }
+    pthread_mutex_unlock(&mutex_lista_susp_ready);
+
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    if (lista_procesos_global) {
+        list_destroy_and_destroy_elements(lista_procesos_global, liberar_pcb_estructura);
+        lista_procesos_global = NULL;
+    }
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
+
+    if (algoritmos_colas) { string_array_destroy(algoritmos_colas); algoritmos_colas = NULL; }
+
+    pthread_mutex_destroy(&mutex_lista_blocked);
+    pthread_mutex_destroy(&mutex_lista_susp_block);
+    pthread_mutex_destroy(&mutex_lista_susp_ready);
+    pthread_mutex_destroy(&mutex_cola_ready);
+    pthread_mutex_destroy(&mutex_cola_new);
+    pthread_mutex_destroy(&mutex_pid_counter);
+    pthread_mutex_destroy(&mutex_lista_cpus);
+    pthread_mutex_destroy(&mutex_lista_procesos_global);
+    pthread_mutex_destroy(&mutex_lista_ios);
+    pthread_mutex_destroy(&mutex_lista_recursos);
+    pthread_mutex_destroy(&mutex_mem_alloc_km);
+    pthread_mutex_destroy(&mutex_init_proc_km);
+    pthread_mutex_destroy(&mutex_espacio_km);
+    pthread_mutex_destroy(&mutex_gate_planificacion);
+    pthread_cond_destroy(&cond_gate_planificacion);
+
+    sem_destroy(&sem_eventos_memoria);
+    sem_destroy(&sem_procesos_en_ready);
+    sem_destroy(&sem_respuesta_espacio);
+    sem_destroy(&sem_respuesta_alloc);
+    sem_destroy(&sem_procesos_en_new);
+    sem_destroy(&cpus_libres);
+    sem_destroy(&sem_desalojo_cpus);
+    sem_destroy(&sem_fin_compactacion);
+    sem_destroy(&sem_respuesta_init_proc);
 }
