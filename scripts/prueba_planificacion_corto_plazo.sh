@@ -1,0 +1,102 @@
+#!/bin/bash
+# Prueba Planificación Corto Plazo (Documento de Pruebas Finales)
+#
+# NOTA: a diferencia de scripts/prueba_base.sh, este script NO usa los
+# deploy_*.sh de cada módulo (sus paths internos apuntan a nombres de config
+# que hoy no coinciden con los archivos reales del repo). Acá se apunta
+# directo a los archivos reales:
+#   kernel_memory/KMemory.config, kernel_scheduler/schedule.config,
+#   cpu/Cpu.config, io/io.config, swap/swap.config
+# y se generan configs de Memory Stick al vuelo en scripts/generated/.
+#
+# Correr SIEMPRE desde la raíz del repo: bash scripts/prueba_planificacion_corto_plazo.sh
+source ./scripts/utils.sh
+
+trap cleanup SIGINT EXIT
+
+PORT_KMEMORY=9009
+PORT_KSCHEDULER=12507
+PRC_BASE="/home/utnso/plug-n-pray-pruebas"
+GEN_DIR="./scripts/generated"
+
+KMEMORY_CONFIG="./kernel_memory/KMemory.config"
+KSCHEDULER_CONFIG="./kernel_scheduler/schedule.config"
+CPU_CONFIG="./cpu/Cpu.config"
+IO_CONFIG="./io/io.config"
+SWAP_CONFIG="./swap/swap.config"
+
+generar_config_memory_stick() {
+    local PUERTO=$1
+    local DELAY=$2
+    local OUT=$3
+    mkdir -p "$GEN_DIR"
+    cat > "$OUT" <<EOF
+LOG_LEVEL=INFO
+MEMORY_DELAY=$DELAY
+PUERTO_ESCUCHA=$PUERTO
+IP_KERNEL_MEMORY=127.0.1.1
+PUERTO_KERNEL_MEMORY=$PORT_KMEMORY
+EOF
+}
+
+lanzar_memory_stick() {
+    local PUERTO=$1
+    local TAMANIO=$2
+    local DELAY=$3
+    local CONFIG="$GEN_DIR/MemoryStick_${PUERTO}.config"
+    generar_config_memory_stick "$PUERTO" "$DELAY" "$CONFIG"
+    echo -e "${GREEN}>> Levantando Memory Stick de tamaño $TAMANIO (puerto $PUERTO)...${NC}"
+    ./memory_stick/bin/memory_stick "$CONFIG" "$TAMANIO" > "./memory_stick/memory_stick_${PUERTO}.log" 2>&1 &
+}
+
+lanzar_entorno() {
+    local SCRIPT_PATH=$1
+    echo -e "${YELLOW}--------------------------------------------------${NC}"
+    echo -e "${GREEN} Levantando entorno para: ${YELLOW}$SCRIPT_PATH${NC}"
+    echo -e "${YELLOW}--------------------------------------------------${NC}"
+
+    # 1. Kernel Memory
+    update_config "$KMEMORY_CONFIG" "SEGMENT_MAX_SIZE" "256"
+    update_config "$KMEMORY_CONFIG" "ALLOCATION_STRATEGY" "BEST"
+    update_config "$KMEMORY_CONFIG" "INSTRUCTION_DELAY" "500"
+    update_config "$KMEMORY_CONFIG" "COMPACTION_DELAY" "30000"
+    ./kernel_memory/bin/kernel_memory "$KMEMORY_CONFIG" > ./kernel_memory/kernel_memory.log 2>&1 &
+    wait_for_port "127.0.0.1" "$PORT_KMEMORY" "Kernel Memory"
+
+    # 2. SWAP y Memory Stick (256 bytes, único)
+    ./swap/bin/swap "$SWAP_CONFIG" > ./swap/swap.log 2>&1 &
+    lanzar_memory_stick 9011 256 1500
+    sleep 1
+
+    # 3. Kernel Scheduler
+    update_config "$KSCHEDULER_CONFIG" "PLANIFICATION_ALGORITHM" "CMN"
+    update_config "$KSCHEDULER_CONFIG" "QUEUES_ALGORITHMS" "\[FIFO,RR,RR,RR\]"
+    update_config "$KSCHEDULER_CONFIG" "RR_QUANTUM" "1500"
+    update_config "$KSCHEDULER_CONFIG" "QUEUE_PREEMPTION" "TRUE"
+    update_config "$KSCHEDULER_CONFIG" "SUSPENSION_TIMEOUT" "35000"
+    ./kernel_scheduler/bin/kernel_scheduler "$KSCHEDULER_CONFIG" "$SCRIPT_PATH" > ./kernel_scheduler/kernel_scheduler.log 2>&1 &
+    wait_for_port "127.0.0.1" "$PORT_KSCHEDULER" "Kernel Scheduler"
+
+    # 4. CPU
+    ./cpu/bin/cpu "$CPU_CONFIG" 1 > ./cpu/cpu_1.log 2>&1 &
+
+    # 5. IOs
+    xterm -T "IO STDIN" -e "./io/bin/io $IO_CONFIG STDIN" &
+    ./io/bin/io "$IO_CONFIG" STDOUT > ./io/io_STDOUT.log 2>&1 &
+    ./io/bin/io "$IO_CONFIG" SLEEP > ./io/io_SLEEP.log 2>&1 &
+
+    echo -e "${GREEN}¡Todos los módulos iniciados con éxito!${NC}"
+}
+
+echo -e "${GREEN}=== PREPARANDO ENTORNO PARA PRUEBA PLANIFICACIÓN CORTO PLAZO ===${NC}"
+cleanup
+compilar_todo
+
+lanzar_entorno "$PRC_BASE/PCP.prc"
+
+echo -e "\n${BLUE}>>> Revisa los logs: los procesos deben desalojarse por prioridad multinivel"
+echo -e ">>> y los que corren bajo RR deben alternar respetando el quantum."
+echo -e ">>> Presiona ENTER cuando finalice la prueba para salir y limpiar... <<<${NC}"
+read -p ""
+
+cleanup
