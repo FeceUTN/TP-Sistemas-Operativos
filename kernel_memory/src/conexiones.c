@@ -420,6 +420,7 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
             sem_post(&stick->sem_respuesta);
 
             notificar_memoria_corrupta();
+            finalizar_por_bsod();
             break;
         }
 

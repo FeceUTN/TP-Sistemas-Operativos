@@ -32,6 +32,17 @@ static void manejar_cierre(int senial) {
     exit(EXIT_SUCCESS);
 }
 
+void finalizar_por_bsod(void) {
+    if (logger) log_error(logger, "## Memoria corrupta: apagando Kernel Memory y arrastrando a SWAP y Memory Sticks");
+
+    liberar_recursos_kmemory();
+
+    if (logger) log_destroy(logger);
+    if (config) config_destroy(config);
+
+    exit(EXIT_FAILURE);
+}
+
 int main(int argc, char* argv[]) {
     signal(SIGINT, manejar_cierre);
     signal(SIGTERM, manejar_cierre);

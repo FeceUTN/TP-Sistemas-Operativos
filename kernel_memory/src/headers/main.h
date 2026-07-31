@@ -19,5 +19,6 @@ extern pthread_mutex_t mutex_swap_info;
 extern pthread_mutex_t mutex_compactacion;
 
 void inicializarRecursosKMemory(char* ruta_config);
+void finalizar_por_bsod(void);
 
 #endif

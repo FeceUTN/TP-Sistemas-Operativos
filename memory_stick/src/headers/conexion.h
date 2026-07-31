@@ -25,5 +25,6 @@ int   crear_server();
 void  loop_servidor(int server_fd);
 void* atender_cpu(void* arg);
 void* atender_kernel_memory(void* arg);
+void  finalizar_por_desconexion_kmem(void);
 
 #endif

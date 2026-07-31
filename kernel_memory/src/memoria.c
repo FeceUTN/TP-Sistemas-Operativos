@@ -298,6 +298,28 @@ void compactar_memoria(void){
 
     list_sort(todos, ordenar_seg_con_proc);
 
+    /* Antes de mover un solo byte: si lo que hay que empaquetar no entra en
+     * la memoria fisica real, seguir de largo escribe mas alla del ultimo
+     * stick (direcciones fisicas invalidas) y de paso pisa seg->base con
+     * basura para el resto de la lista. Esto no deberia pasar nunca si el
+     * control de admision de crear_segmento es correcto, pero si pasa (por
+     * ejemplo, segmentos que quedaron colgados de un proceso que ya no
+     * deberia contar), mejor abortar la compactacion sin tocar nada que
+     * corromper memoria en silencio. */
+    uint32_t total_a_compactar = 0;
+    for (int i = 0; i < list_size(todos); i++) {
+        total_a_compactar += ((t_seg_con_proc*) list_get(todos, i))->seg->limite;
+    }
+
+    uint32_t total_disponible = memoria_total_disponible();
+    if (total_a_compactar > total_disponible) {
+        log_error(logger,
+            "## Compactacion abortada: %u bytes en segmentos activos superan los %u bytes de memoria fisica disponible",
+            total_a_compactar, total_disponible);
+        list_destroy_and_destroy_elements(todos, free);
+        return;
+    }
+
     uint32_t cursor = 0;
 
     for (int i = 0; i < list_size(todos); i++) {
@@ -305,19 +327,38 @@ void compactar_memoria(void){
         t_segmento* seg = entry->seg;
         uint32_t tamanio_seg = seg->limite;
 
+        if (tamanio_seg == 0) {
+            seg->base = cursor;
+            continue;
+        }
+
         void* buffer = malloc(tamanio_seg);
-        leer_de_sticks(seg->base, tamanio_seg, buffer);
+
+        if (leer_de_sticks(seg->base, tamanio_seg, buffer) < 0) {
+            log_error(logger,
+                "## Compactacion abortada: fallo la lectura del segmento %u (PID %u) en direccion %u",
+                seg->id, entry->proc->PID, seg->base);
+            free(buffer);
+            list_destroy_and_destroy_elements(todos, free);
+            return;
+        }
+
+        if (escribir_en_sticks(cursor, tamanio_seg, buffer) < 0) {
+            log_error(logger,
+                "## Compactacion abortada: fallo la escritura del segmento %u (PID %u) en direccion %u",
+                seg->id, entry->proc->PID, cursor);
+            free(buffer);
+            list_destroy_and_destroy_elements(todos, free);
+            return;
+        }
 
         seg->base = cursor;
-
-        escribir_en_sticks(cursor, tamanio_seg, buffer);
         free(buffer);
 
         cursor += seg->limite;
-        free(entry);
     }
 
-    list_destroy(todos);
+    list_destroy_and_destroy_elements(todos, free);
 
     long delay_ms = config_get_long_value(config, "COMPACTION_DELAY");
     if (delay_ms > 0)

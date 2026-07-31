@@ -3,10 +3,10 @@
 #include "stdlib.h"
 #include "string.h"
 #include "unistd.h"
+#include <sys/select.h>
+#include <errno.h>
+#include <stdbool.h>
 
-/*SLEEP
-Paquete recibido: [pid:u32][tiempo_ms:u32]
-Respuesta: OP_IO_FIN [pid:u32]*/
 void manejar_sleep(int fd_scheduler, t_paquete* paquete) {
     uint32_t pid, tiempo_ms;
     leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
@@ -27,6 +27,26 @@ void manejar_sleep(int fd_scheduler, t_paquete* paquete) {
     empaquetar(resp, fd_scheduler, OP_IO_FIN);
 }
 
+static bool esperar_entrada_o_desconexion(int fd_scheduler) {
+    int maximo = (fd_scheduler > STDIN_FILENO) ? fd_scheduler : STDIN_FILENO;
+
+    while (1) {
+        fd_set lectura;
+        FD_ZERO(&lectura);
+        FD_SET(STDIN_FILENO, &lectura);
+        FD_SET(fd_scheduler, &lectura);
+
+        int listos = select(maximo + 1, &lectura, NULL, NULL, NULL);
+        if (listos < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+
+        if (FD_ISSET(fd_scheduler, &lectura)) return false;
+        if (FD_ISSET(STDIN_FILENO, &lectura)) return true;
+    }
+}
+
 /*STDIN
 Paquete recibido: [pid:u32][size:u32]
 Respuesta: OP_IO_FIN_STDIN [pid:u32][size:u32][data:size bytes]*/
@@ -38,6 +58,10 @@ void manejar_stdin(int fd_scheduler, t_paquete* paquete) {
 
     log_info(logger, "## PID: %u - Inicio de IO", pid);
     log_info(logger, "## PID: %u - Ingrese %u caracteres:", pid, size);
+
+    if (!esperar_entrada_o_desconexion(fd_scheduler)) {
+        finalizar_por_desconexion_scheduler();
+    }
 
     //Buffer para leer del teclado (size + '\n' + '\0')
     char* line = malloc(size + 2);

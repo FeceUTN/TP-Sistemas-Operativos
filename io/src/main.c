@@ -9,16 +9,27 @@ void inicializarRecursosIO(char* ruta_config, char* tipo_str_io);
 
 static int fd_scheduler_global = -1;
 
-static void manejar_cierre(int senial) {
-    (void) senial;
-
-    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando módulo IO de forma segura...");
-
+static void liberar_y_salir(void) {
     if (fd_scheduler_global > 0) close(fd_scheduler_global);
     if (logger) log_destroy(logger);
     if (config) config_destroy(config);
 
     exit(EXIT_SUCCESS);
+}
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando módulo IO de forma segura...");
+
+    liberar_y_salir();
+}
+
+void finalizar_por_desconexion_scheduler(void) {
+    if (logger) log_warning(logger,
+        "Se perdio la conexion con Kernel Scheduler mientras se esperaba entrada por consola. Cerrando IO STDIN...");
+
+    liberar_y_salir();
 }
 
 //Leer tipo de IO
@@ -41,7 +52,7 @@ static void bucle_io(int fd_scheduler, io_type_t tipo) {
     while (1) {
         t_paquete* paquete = recibir_paquete(fd_scheduler);
         if (paquete == NULL) {
-            log_warning(logger, "Conexión con Kernel Scheduler cerrada. Terminando.");
+            log_error(logger, "Conexión con Kernel Scheduler cerrada. Terminando.");
             break;
         }
 

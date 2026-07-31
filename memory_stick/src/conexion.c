@@ -136,6 +136,7 @@ void* atender_kernel_memory(void* arg) {
     int fd = *(int*)arg;
     free(arg);
     manejar_pedidos_memoria(fd, "Kernel Memory");
+    finalizar_por_desconexion_kmem();
     return NULL;
 }
 

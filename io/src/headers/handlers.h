@@ -13,4 +13,6 @@ void manejar_sleep (int fd_scheduler, t_paquete* paquete);
 void manejar_stdin (int fd_scheduler, t_paquete* paquete);
 void manejar_stdout(int fd_scheduler, t_paquete* paquete);
 
+void finalizar_por_desconexion_scheduler(void);
+
 #endif

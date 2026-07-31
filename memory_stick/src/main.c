@@ -4,12 +4,7 @@
 static int fd_kmemory_global = -1;
 static int server_fd_global = -1;
 
-static void manejar_cierre(int senial) {
-    (void) senial;
-
-    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando Memory Stick '%s' de forma segura...",
-                          identificador_ms ? identificador_ms : "?");
-
+static void liberar_y_salir(void) {
     if (server_fd_global > 0) { close(server_fd_global); server_fd_global = -1; }
     if (fd_kmemory_global > 0) { close(fd_kmemory_global); fd_kmemory_global = -1; }
     if (memoria_principal) { free(memoria_principal); memoria_principal = NULL; }
@@ -18,6 +13,22 @@ static void manejar_cierre(int senial) {
     if (config) config_destroy(config);
 
     exit(EXIT_SUCCESS);
+}
+
+static void manejar_cierre(int senial) {
+    (void) senial;
+
+    if (logger) log_info(logger, "Señal de interrupción recibida. Cerrando Memory Stick '%s' de forma segura...",
+                          identificador_ms ? identificador_ms : "?");
+
+    liberar_y_salir();
+}
+
+void finalizar_por_desconexion_kmem(void) {
+    if (logger) log_error(logger, "Se perdio la conexion con Kernel Memory. Cerrando Memory Stick '%s'...",
+                           identificador_ms ? identificador_ms : "?");
+
+    liberar_y_salir();
 }
 
 // Uso: ./bin/memory_stick [Archivo Config] [Tamanio]
