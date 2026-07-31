@@ -11,7 +11,7 @@ trap cleanup SIGINT EXIT
 
 PORT_KMEMORY=9009
 PORT_KSCHEDULER=12507
-PRC_BASE="/home/utnso/plug-n-pray-pruebas"
+PRC_BASE="./plug-n-pray-pruebas"
 GEN_DIR="./scripts/generated"
 
 KMEMORY_CONFIG="./kernel_memory/KMemory.config"
@@ -20,28 +20,26 @@ CPU_CONFIG="./cpu/Cpu.config"
 IO_CONFIG="./io/io.config"
 SWAP_CONFIG="./swap/swap.config"
 
-generar_config_memory_stick() {
-    local PUERTO=$1
-    local DELAY=$2
-    local OUT=$3
+# memory_stick/bin/memory_stick respeta la firma de la consigna
+# (./bin/memory_stick [Archivo Config] [Tamaño]) — todo lo demás (puerto,
+# delay, identificador para logs) va adentro del config de cada instancia.
+lanzar_memory_stick() {
+    local IDENTIFICADOR=$1
+    local PUERTO=$2
+    local TAMANIO=$3
+    local DELAY=$4
+    local CONFIG="$GEN_DIR/${IDENTIFICADOR}.config"
     mkdir -p "$GEN_DIR"
-    cat > "$OUT" <<EOF
+    cat > "$CONFIG" <<EOF
 LOG_LEVEL=INFO
 MEMORY_DELAY=$DELAY
 PUERTO_ESCUCHA=$PUERTO
 IP_KERNEL_MEMORY=127.0.1.1
 PUERTO_KERNEL_MEMORY=$PORT_KMEMORY
+IDENTIFICADOR=$IDENTIFICADOR
 EOF
-}
-
-lanzar_memory_stick() {
-    local PUERTO=$1
-    local TAMANIO=$2
-    local DELAY=$3
-    local CONFIG="$GEN_DIR/MemoryStick_${PUERTO}.config"
-    generar_config_memory_stick "$PUERTO" "$DELAY" "$CONFIG"
-    echo -e "${GREEN}>> Levantando Memory Stick de tamaño $TAMANIO (puerto $PUERTO)...${NC}"
-    ./memory_stick/bin/memory_stick "$CONFIG" "$TAMANIO" > "./memory_stick/memory_stick_${PUERTO}.log" 2>&1 &
+    echo -e "${GREEN}>> Levantando Memory Stick $IDENTIFICADOR de tamaño $TAMANIO (puerto $PUERTO)...${NC}"
+    ./memory_stick/bin/memory_stick "$CONFIG" "$TAMANIO" > "./memory_stick/memory_stick_${IDENTIFICADOR}.log" 2>&1 &
 }
 
 lanzar_entorno() {
@@ -51,6 +49,7 @@ lanzar_entorno() {
     echo -e "${YELLOW}--------------------------------------------------${NC}"
 
     # 1. Kernel Memory
+    update_config "$KMEMORY_CONFIG" "PATH_SCRIPTS" "$PRC_BASE"
     update_config "$KMEMORY_CONFIG" "SEGMENT_MAX_SIZE" "128"
     update_config "$KMEMORY_CONFIG" "ALLOCATION_STRATEGY" "BEST"
     update_config "$KMEMORY_CONFIG" "INSTRUCTION_DELAY" "500"
@@ -60,10 +59,10 @@ lanzar_entorno() {
 
     # 2. SWAP y 4 Memory Sticks: 16, 16, 32 y 64 bytes
     ./swap/bin/swap "$SWAP_CONFIG" > ./swap/swap.log 2>&1 &
-    lanzar_memory_stick 9011 16 1500
-    lanzar_memory_stick 9012 16 1500
-    lanzar_memory_stick 9013 32 1500
-    lanzar_memory_stick 9014 64 1500
+    lanzar_memory_stick stick1 9011 16 1500
+    lanzar_memory_stick stick2 9012 16 1500
+    lanzar_memory_stick stick3 9013 32 1500
+    lanzar_memory_stick stick4 9014 64 1500
     sleep 1
 
     # 3. Kernel Scheduler
@@ -90,7 +89,7 @@ echo -e "${GREEN}=== PREPARANDO ENTORNO PARA PRUEBA PLANIFICACIÓN MEDIANO PLAZO
 cleanup
 compilar_todo
 
-lanzar_entorno "$PRC_BASE/PMP.prc"
+lanzar_entorno "PMP.prc"
 
 echo -e "\n${BLUE}>>> Ante cada pedido de STDIN, escribí un texto en la ventana 'IO STDIN' que se abrió."
 echo -e ">>> Revisa los logs: los procesos se deben desbloquear/suspender según lo esperado."

@@ -24,5 +24,6 @@ int   conectar_kernel_memory(uint32_t tamanio);
 int   crear_server();
 void  loop_servidor(int server_fd);
 void* atender_cpu(void* arg);
+void* atender_kernel_memory(void* arg);
 
 #endif

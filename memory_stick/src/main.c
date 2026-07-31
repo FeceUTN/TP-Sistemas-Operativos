@@ -20,88 +20,22 @@ static void manejar_cierre(int senial) {
     exit(EXIT_SUCCESS);
 }
 
-/*Extrae el número del final del identificador
-"memStick1" -> 1
-"memStick12" -> 12
-sin número -> 0 */
-static int extraer_numero(const char* identificador) {
-    int len = strlen(identificador);
-    int i = len - 1;
-    while (i >= 0 && identificador[i] >= '0' && identificador[i] <= '9') i--;
-    if (i == len - 1) return 0;
-    return atoi(identificador + i + 1);
-}
-
-/*Genera el config propio de cada stick.
-Lee IP, LOG_LEVEL y PUERTO_KERNEL_MEMORY del config base (memStick.config).
-PUERTO_ESCUCHA= puerto_base + (numero_stick - 1)
-MEMORY_DELAY= delay_ms pasado por parámetro
-Escribe todo en "memStickN.config" y retorna su ruta.*/
-char* generar_config(const char* ruta_config_base, const char* identificador, long delay_ms) {
-
-    t_config* cfg_base = config_create((char*)ruta_config_base);
-    if (cfg_base == NULL) {
-        fprintf(stderr, "No se pudo abrir el config base: %s\n", ruta_config_base);
-        exit(EXIT_FAILURE);
-    }
-
-    long puerto_base = config_get_long_value(cfg_base, "PUERTO_ESCUCHA");
-    char* log_level = config_get_string_value(cfg_base, "LOG_LEVEL");
-    char* ip_km = config_get_string_value(cfg_base, "IP_KERNEL_MEMORY");
-    long puerto_km = config_get_long_value(cfg_base, "PUERTO_KERNEL_MEMORY");
-
-    // Puerto único por instancia.
-    int numero = extraer_numero(identificador);
-    long puerto_propio = puerto_base + (numero > 0 ? numero - 1 : 0);
-
-    // Nombre del config generado: "memStick1.config", "memStick2.config", etc.
-    char* ruta_nuevo = malloc(strlen(identificador) + 8);
-    sprintf(ruta_nuevo, "%s.config", identificador);
-
-    FILE* f = fopen(ruta_nuevo, "w");
-    if (f == NULL) {
-        fprintf(stderr, "No se pudo crear el config: %s\n", ruta_nuevo);
-        config_destroy(cfg_base);
-        free(ruta_nuevo);
-        exit(EXIT_FAILURE);
-    }
-
-    fprintf(f, "# Config generado automáticamente para %s\n", identificador);
-    fprintf(f, "LOG_LEVEL=%s\n", log_level ? log_level : "INFO");
-    fprintf(f, "MEMORY_DELAY=%ld\n", delay_ms);
-    fprintf(f, "PUERTO_ESCUCHA=%ld\n", puerto_propio);
-    fprintf(f, "IP_KERNEL_MEMORY=%s\n", ip_km ? ip_km  : "127.0.1.1");
-    fprintf(f, "PUERTO_KERNEL_MEMORY=%ld\n", puerto_km);
-
-    fclose(f);
-    config_destroy(cfg_base);
-
-    return ruta_nuevo;
-}
-
-// Uso: ./bin/memory_stick [Archivo Config] [Tamanio] [Delay ms] [Identificador]
+// Uso: ./bin/memory_stick [Archivo Config] [Tamanio]
 int main(int argc, char* argv[]) {
     signal(SIGINT, manejar_cierre);
     signal(SIGTERM, manejar_cierre);
 
-    if (argc < 5) {
+    if (argc < 3) {
         printf("Error al iniciar Memory Stick: faltan argumentos.\n");
-        printf("Uso: %s [Archivo Config] [Tamanio] [Delay ms] [Identificador]\n", argv[0]);
-        printf("  Ejemplo: %s memStick.config 512 1500 memStick1\n", argv[0]);
+        printf("Uso: %s [Archivo Config] [Tamanio]\n", argv[0]);
+        printf("  Ejemplo: %s memStick.config 512\n", argv[0]);
         return EXIT_FAILURE;
     }
 
-    const char* ruta_config_base = argv[1];
+    const char* ruta_config = argv[1];
     tamanio_memoria = (uint32_t)atoi(argv[2]);
-    long delay_arg = atol(argv[3]);
-    const char* identificador = argv[4];
 
-    // Genera un config propio con puerto y delay independientes.
-    char* ruta_config_propio = generar_config(ruta_config_base, identificador, delay_arg);
-
-    // Inicializa logger y config.
-    inicializar_recursos_ms(ruta_config_propio, identificador);
-    free(ruta_config_propio);
+    inicializar_recursos_ms(ruta_config);
 
     // Reserva memoria.
     memoria_principal = malloc(tamanio_memoria);
@@ -120,6 +54,14 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     fd_kmemory_global = fd_kmemory;
+
+    // Hilo que atiende los pedidos de lectura/escritura que Kernel Memory
+    // manda por esta misma conexión (en nombre de la CPU).
+    int* fd_kmemory_arg = malloc(sizeof(int));
+    *fd_kmemory_arg = fd_kmemory;
+    pthread_t hilo_kmemory;
+    pthread_create(&hilo_kmemory, NULL, atender_kernel_memory, fd_kmemory_arg);
+    pthread_detach(hilo_kmemory);
 
     // Inicia servidor para CPUs.
     int server_fd = crear_server();
@@ -145,14 +87,18 @@ int main(int argc, char* argv[]) {
     return EXIT_SUCCESS;
 }
 
-void inicializar_recursos_ms(const char* ruta_config_propio, const char* identificador) {
-    identificador_ms = (char*)identificador;
-
-    config = config_create((char*)ruta_config_propio);
+void inicializar_recursos_ms(const char* ruta_config) {
+    config = config_create((char*)ruta_config);
     if (config == NULL) {
-        fprintf(stderr, "No se pudo abrir el config generado: %s\n", ruta_config_propio);
+        fprintf(stderr, "No se pudo abrir el config: %s\n", ruta_config);
         exit(EXIT_FAILURE);
     }
+
+    // IDENTIFICADOR es un campo propio del grupo (no lo exige la consigna),
+    // pensado para poder levantar varios Memory Stick con logs/puertos
+    // distintos sin cambiar la firma documentada del binario (2 argumentos).
+    char* identificador = config_get_string_value(config, "IDENTIFICADOR");
+    identificador_ms = identificador ? identificador : "MemoryStick";
 
     char* log_level_str = config_get_string_value(config, "LOG_LEVEL");
     t_log_level nivel = (log_level_str != NULL)
@@ -161,18 +107,17 @@ void inicializar_recursos_ms(const char* ruta_config_propio, const char* identif
 
     // Log único por instancia.
     char log_filename[128];
-    snprintf(log_filename, sizeof(log_filename), "%s.log", identificador);
+    snprintf(log_filename, sizeof(log_filename), "%s.log", identificador_ms);
 
-    logger = log_create(log_filename, (char*)identificador, true, nivel);
+    logger = log_create(log_filename, identificador_ms, true, nivel);
     if (logger == NULL) {
         fprintf(stderr, "No se pudo crear el logger.\n");
         config_destroy(config);
         exit(EXIT_FAILURE);
     }
 
-    // Leer delay del config generado (que ya tiene el valor del argumento).
     memory_delay_ms = config_get_long_value(config, "MEMORY_DELAY");
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
 
-    log_info(logger, "Memory Stick '%s' iniciado. Puerto: %ld | MEMORY_DELAY: %ld ms | Tamanio: %u bytes", identificador, puerto, memory_delay_ms, tamanio_memoria);
+    log_info(logger, "Memory Stick '%s' iniciado. Puerto: %ld | MEMORY_DELAY: %ld ms | Tamanio: %u bytes", identificador_ms, puerto, memory_delay_ms, tamanio_memoria);
 }

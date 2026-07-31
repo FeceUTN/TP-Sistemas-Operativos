@@ -214,6 +214,24 @@ int manejoKScheduler(int cliente_fd){
                 break;
             }
 
+            case OPKM_ELIMINAR_SEGMENTO: {
+                uint32_t pid;
+                int id_segmento;
+
+                leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &id_segmento, sizeof(int));
+
+                int res = liberar_segmento(pid, id_segmento);
+                int respuesta_alloc = (res == 0) ? 1 : 0;
+
+                t_buffer* mensaje = crear_buffer(sizeof(int));
+                agregar_a_buffer(mensaje, &respuesta_alloc, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_scheduler);
+                empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ALLOC);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
+                break;
+            }
+
             case OPKM_WRITE: {
                 uint32_t pid;
                 uint32_t dir_fisica;
@@ -367,10 +385,10 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
                     agregar_a_buffer(msg, datos, tamanio);
                 }
                 free(datos);
-                empaquetar(msg, cliente_fd, OPCPU_READ);
+                empaquetar(msg, cliente_fd, OP_MEMORY_READ_OK);
                 break;
             }
-            case OPCPU_WRITE: {
+            case OP_MEMORY_WRITE: {
                 uint32_t pid, dir_logica, tamanio;
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
                 leer_de_buffer(paquete->buffer, &dir_logica, sizeof(uint32_t));
@@ -386,7 +404,7 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
 
                 t_buffer* msg = crear_buffer(sizeof(int));
                 agregar_a_buffer(msg, &respuesta, sizeof(int));
-                empaquetar(msg, cliente_fd, OPCPU_WRITE);
+                empaquetar(msg, cliente_fd, OP_MEMORY_WRITE_OK);
                 break;
             }
             case OP_FETCH_INSTRUCCION: {
