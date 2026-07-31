@@ -148,6 +148,14 @@ static resultado_ejecucion exec_mov_out(cpu_state_t* cpu, instruccion_t* inst, t
     empaquetar(buf, cpu->fd_kernel_memory, OP_MEMORY_WRITE);
 
     t_paquete* resp = recibir_paquete(cpu->fd_kernel_memory);
+    if (resp && resp->codigo_operacion == OP_MEMORY_WRITE_OK) {
+        int resultado_km;
+        leer_de_buffer(resp->buffer, &resultado_km, sizeof(int));
+        if (resultado_km != 0) {
+            log_error(logger, "PID: %u - Error al escribir dirección física %u en Kernel Memory",
+                      cpu->contexto.pid, dir_fisica);
+        }
+    }
     if (resp) eliminar_paquete(resp);
 
     log_escritura_memoria(logger, cpu->contexto.pid, dir_fisica, valor);

@@ -412,22 +412,38 @@ context(cpu_tests) {
             should_string(cpu.ultima_syscall.args[0]) be equal to("25000");
         } end
 
-        /* 25. Syscalls: STDOUT y STDIN arman su syscall con direccion logica y tamanio */
-        it("STDOUT y STDIN preparan sus syscalls con la direccion logica y el tamanio") {
+        /* 25. Syscalls: STDOUT y STDIN traducen (Registro Dirección Lógica, Registro Tamaño)
+         * con la MMU antes de armar la syscall, ya que Kernel Scheduler necesita la
+         * dirección física (no puede traducir direcciones lógicas del proceso). */
+        it("STDOUT y STDIN preparan sus syscalls con la direccion fisica traducida y el tamanio") {
             inicializar_entorno_test();
 
             cpu_state_t cpu;
             memset(&cpu, 0, sizeof(cpu_state_t));
+            cpu.segment_max_size = 100;
+            cpu_segmento_t segmentos[1] = { { .id = 0, .base = 500, .limite = 50 } };
+            cpu.contexto.segmentos = segmentos;
+            cpu.contexto.cant_segmentos = 1;
+
+            cpu.contexto.registros.ax = 10; /* dir logica para STDOUT: seg 0, offset 10 */
+            cpu.contexto.registros.bx = 4;  /* tamanio */
 
             instruccion_t inst_out = decode("STDOUT AX BX");
             ejecutar_instruccion(&cpu, &inst_out, logger);
             should_int(cpu.ultima_syscall.tipo) be equal to(SYSCALL_STDOUT);
+            should_string(cpu.ultima_syscall.args[0]) be equal to("510"); /* 500+10 */
+            should_string(cpu.ultima_syscall.args[1]) be equal to("4");
+
+            cpu.contexto.registros.cx = 20; /* dir logica para STDIN: seg 0, offset 20 */
+            cpu.contexto.registros.dx = 8;
 
             instruccion_t inst_in = decode("STDIN CX DX");
             resultado_ejecucion res = ejecutar_instruccion(&cpu, &inst_in, logger);
 
             should_int(res) be equal to(RESULTADO_SYSCALL);
             should_int(cpu.ultima_syscall.tipo) be equal to(SYSCALL_STDIN);
+            should_string(cpu.ultima_syscall.args[0]) be equal to("520"); /* 500+20 */
+            should_string(cpu.ultima_syscall.args[1]) be equal to("8");
         } end
 
         /* 26. Syscalls: INIT_PROC arma la syscall con el path del script y la prioridad */
@@ -544,8 +560,8 @@ context(cpu_tests) {
             socketpair(AF_UNIX, SOCK_STREAM, 0, sock);
             cpu.fd_kernel_memory = sock[0];
 
-            uint8_t ack = 1;
-            enviar_paquete_mock(sock[1], OP_MEMORY_WRITE_OK, &ack, sizeof(ack));
+            int resultado_km = 0;
+            enviar_paquete_mock(sock[1], OP_MEMORY_WRITE_OK, &resultado_km, sizeof(int));
 
             instruccion_t inst = decode("MOV_OUT EAX");
             resultado_ejecucion res = ejecutar_instruccion(&cpu, &inst, logger);
