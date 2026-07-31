@@ -32,8 +32,12 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pcb->path=string_duplicate(path_proceso);
     pcb->prioridad = prioridad;
     pcb->prioridad_original = prioridad;
-    pcb->momento_suspension = 0;           
+    pcb->momento_suspension = 0;
     pcb->mutex_esperado = NULL;
+    pcb->block_seq = 0;
+    pcb->alloc_pendiente = false;
+    pcb->alloc_seg_id = 0;
+    pcb->alloc_tam = 0;
 
     if(usa_cmn && (prioridad < 0 || prioridad >= nivel_cmn)){
         log_error(logger, "Se descarta la creacion: prioridad %d fuera del rango CMN (0..%d)",
@@ -120,8 +124,10 @@ void* planificador_corto(){
 //----------------------Plani mediano--------------------
 
 void* controlar_suspension(void* arg) {
-    uint32_t pid_objetivo = *(uint32_t*)arg;
-    free(arg);
+    t_args_suspension* args = (t_args_suspension*) arg;
+    int pid_objetivo = args->pid;
+    uint64_t seq_esperada = args->block_seq;
+    free(args);
 
     usleep((useconds_t) tiempo_suspension * 1000);
 
@@ -130,14 +136,19 @@ void* controlar_suspension(void* arg) {
     int indice = -1;
     for(int i = 0; i < list_size(lista_blocked); i++){
         t_pcb* aux = list_get(lista_blocked, i);
-        if(aux->PID == (int)pid_objetivo){
+        if(aux->PID == pid_objetivo){
             pcb = aux;
             indice = i;
             break;
         }
     }
 
-    if (pcb == NULL || pcb->estado != BLOCKED) {
+    /* Solo suspende si el proceso sigue en EL MISMO bloqueo que origino este
+     * timer. Sin la comparacion de block_seq, un timer de un bloqueo anterior
+     * ya terminado suspendia al proceso apenas se bloqueaba de nuevo, sin
+     * respetar SUSPENSION_TIMEOUT (por ejemplo, suspendia un SLEEP 8000 que
+     * nunca deberia suspenderse con un timeout de 10000). */
+    if (pcb == NULL || pcb->estado != BLOCKED || pcb->block_seq != seq_esperada) {
         pthread_mutex_unlock(&mutex_lista_blocked);
         return NULL;
     }
@@ -208,10 +219,80 @@ void evaluar_des_suspension(){
     list_destroy(candidatos);
 }
 
+/* Reintenta los MEM_ALLOC que quedaron esperando memoria. Se invoca ante cada
+ * evento de memoria (MEM_FREE, fin de proceso, Memory Stick nuevo, fin de
+ * compactacion), igual que la evaluacion de des-suspension.
+ * Se recorren por prioridad y, a igual prioridad, por antiguedad. */
+void reintentar_allocs_pendientes(void){
+    t_list* candidatos = list_create();
+
+    pthread_mutex_lock(&mutex_lista_espera_memoria);
+    list_add_all(candidatos, lista_espera_memoria);
+    pthread_mutex_unlock(&mutex_lista_espera_memoria);
+
+    if(list_is_empty(candidatos)){
+        list_destroy(candidatos);
+        return;
+    }
+
+    list_sort(candidatos, ordenar_por_prioridad_y_tiempo);
+
+    for(int i = 0; i < list_size(candidatos); i++){
+        t_pcb* pcb = list_get(candidatos, i);
+        if(!pcb->alloc_pendiente) continue;
+
+        pthread_mutex_lock(&mutex_mem_alloc_km);
+        solicitar_creacion_segmento((uint32_t)pcb->PID, pcb->alloc_seg_id, pcb->alloc_tam);
+        sem_wait(&sem_respuesta_alloc);
+        int resultado = respuesta_alloc;
+        pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+        /* Sigue sin entrar: queda esperando el proximo evento de memoria.
+         * El 3 (excede la memoria total) tambien espera: se resuelve conectando
+         * un Memory Stick nuevo, que dispara OPKM_NUEVO_STICK -> sem_eventos_memoria
+         * -> este mismo reintento. */
+        if(resultado == 2 || resultado == 3) continue;
+
+        pthread_mutex_lock(&mutex_lista_espera_memoria);
+        list_remove_element(lista_espera_memoria, pcb);
+        pthread_mutex_unlock(&mutex_lista_espera_memoria);
+        pcb->alloc_pendiente = false;
+
+        if(resultado == 1){
+            /* Si ya no esta en BLOCK (por ejemplo si lo suspendieron mientras
+             * esperaba) no se lo toca: vuelve a READY por el camino de
+             * des-suspension. */
+            if(remover_pcb_de_bloqueados(pcb->PID)){
+                pcb->estado = READY;
+                log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb->PID);
+                encolar_en_ready(pcb, false);
+            }
+        }else{
+            // Solo el 0 es definitivo (error real, ningun stick nuevo lo arregla).
+            log_error(logger, "## (%d) Out of Memory", pcb->PID);
+            remover_pcb_de_bloqueados(pcb->PID);
+            pcb->estado = EXIT;
+            log_info(logger, "## (%d) finalizo su ejecucion con motivo de OUT_OF_MEMORY", pcb->PID);
+            mandar_mensaje_liberar_memoria(pcb->PID);
+            pthread_mutex_lock(&mutex_lista_procesos_global);
+            list_remove_element(lista_procesos_global, pcb);
+            pthread_mutex_unlock(&mutex_lista_procesos_global);
+            liberar_pcb(pcb);
+        }
+    }
+
+    list_destroy(candidatos);
+}
+
 void* planificador_mediano(){
     log_info(logger, "Planificador de Mediano Plazo iniciado.");
     while (1) {
         sem_wait(&sem_eventos_memoria);
+
+        /* Los allocs pendientes van primero: esos procesos ya estan residentes y
+         * ocupando memoria, y desbloquearlos es lo que los deja llegar a sus
+         * MEM_FREE, que es justamente lo que libera lugar para los suspendidos. */
+        reintentar_allocs_pendientes();
 
         pthread_mutex_lock(&mutex_lista_susp_ready);
         bool hay_suspendidos = !list_is_empty(lista_susp_ready);
@@ -564,11 +645,15 @@ void liberar_pcb(t_pcb* pcb){
     free(pcb);
 }
 
-void lanzar_timer_suspension(int pid){
+/* block_seq debe ser el episodio de bloqueo por el cual se arma este timer.
+ * Se pasa por parametro (y no se lee del PCB adentro del hilo) para capturarlo
+ * en el momento del bloqueo, antes de que el proceso pueda desbloquearse. */
+void lanzar_timer_suspension(int pid, uint64_t block_seq){
     pthread_t hilo_timer;
-    uint32_t* pid_arg = malloc(sizeof(uint32_t));
-    *pid_arg = (uint32_t) pid;
-    pthread_create(&hilo_timer, NULL, controlar_suspension, pid_arg);
+    t_args_suspension* args = malloc(sizeof(t_args_suspension));
+    args->pid = pid;
+    args->block_seq = block_seq;
+    pthread_create(&hilo_timer, NULL, controlar_suspension, args);
     pthread_detach(hilo_timer);
 }
 

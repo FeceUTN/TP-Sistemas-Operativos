@@ -29,7 +29,21 @@ typedef struct{
     Estado estado;
     int prioridad_original;
     time_t momento_suspension;
-    char* mutex_esperado;   
+    char* mutex_esperado;
+    /* Identifica el episodio de bloqueo actual. Se incrementa en CADA transicion
+     * hacia BLOCKED. El timer de suspension se queda con una copia y solo actua
+     * si sigue coincidiendo: sin esto, un timer viejo (de un bloqueo ya
+     * terminado) suspendia al proceso durante un bloqueo posterior, antes de
+     * cumplirse SUSPENSION_TIMEOUT. Mismo criterio que cpu->generacion en
+     * correr_quantum(). */
+    uint64_t block_seq;
+    /* MEM_ALLOC que quedo esperando memoria: cuando no hay espacio el proceso se
+     * bloquea en vez de finalizar, y el planificador de mediano plazo reintenta
+     * la creacion del segmento del lado del Kernel (la CPU ya incremento el PC,
+     * asi que la instruccion no se re-ejecuta). */
+    bool alloc_pendiente;
+    int  alloc_seg_id;
+    int  alloc_tam;
 }t_pcb;
 
 typedef struct{
@@ -47,8 +61,15 @@ typedef struct{
 typedef struct{
     t_cpu* cpu;
     int pid;
-    uint64_t generacion;   
+    uint64_t generacion;
 }t_args_timer;
+
+/* Argumentos del timer de SUSPENSION_TIMEOUT: ademas del PID lleva el episodio
+ * de bloqueo que lo origino, para no suspender por un bloqueo ya terminado. */
+typedef struct{
+    int pid;
+    uint64_t block_seq;
+}t_args_suspension;
 
 typedef enum{
     PETICION_IO_GENERICA,

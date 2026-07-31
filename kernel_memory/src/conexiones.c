@@ -204,9 +204,11 @@ static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
                 int respuesta_alloc = 0; 
                 
                 if (res == 0) {
-                    respuesta_alloc = 1; 
+                    respuesta_alloc = 1;        // creado
                 } else if (res == -2) {
-                    respuesta_alloc = 2; 
+                    respuesta_alloc = 2;        // sin lugar libre ahora (espera)
+                } else if (res == -3) {
+                    respuesta_alloc = 3;        // excede la memoria total (espera un stick nuevo)
                 }
 
                 t_buffer* mensaje = crear_buffer(sizeof(int));

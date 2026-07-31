@@ -27,6 +27,7 @@ extern t_list* lista_susp_block;
 extern t_list* lista_susp_ready;
 extern int tiempo_suspension;
 extern t_list* lista_procesos_global;
+extern t_list* lista_espera_memoria;
 extern char** algoritmos_colas;
 extern char* algoritmo_planificacion;
 
@@ -43,6 +44,7 @@ extern pthread_mutex_t mutex_cola_new;
 extern pthread_mutex_t mutex_pid_counter;
 extern pthread_mutex_t mutex_lista_cpus;
 extern pthread_mutex_t mutex_lista_procesos_global;
+extern pthread_mutex_t mutex_lista_espera_memoria;
 extern pthread_mutex_t mutex_lista_ios;
 extern pthread_mutex_t mutex_lista_recursos;
 extern pthread_mutex_t mutex_mem_alloc_km;
@@ -68,6 +70,7 @@ void* planificador_largo();
 void* planificador_corto();
 void* controlar_suspension(void* arg);
 void evaluar_des_suspension();
+void reintentar_allocs_pendientes(void);
 void* planificador_mediano();
 void fifo();
 void rr();
@@ -82,7 +85,7 @@ void finalizar_operacion_io_y_ready(uint32_t pid);
 
 
 void encolar_en_ready(t_pcb* pcb, bool al_frente);   
-void lanzar_timer_suspension(int pid);               
+void lanzar_timer_suspension(int pid, uint64_t block_seq);
 void pausar_planificacion(void);                     
 void reanudar_planificacion(void);
 void esperar_planificacion_habilitada(void);

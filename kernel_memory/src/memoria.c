@@ -114,6 +114,19 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
             }
         } else {
             pthread_mutex_unlock(&mutex_tabla_procesos);
+            /* Los DOS casos son transitorios: la memoria puede liberarse,
+             * compactarse, o CRECER al conectarse un Memory Stick nuevo en
+             * runtime. En ninguno corresponde finalizar el proceso; se los
+             * distingue solo para poder informar distinto:
+             *  -3: no entra ni vaciando todo a SWAP -> hace falta un stick nuevo.
+             *  -2: no hay lugar libre ahora, alcanza con que alguien libere. */
+            uint32_t total = memoria_total_disponible();
+            if (tamanio > total) {
+                log_warning(logger,
+                    "## PID: %u - Segmento de %u bytes excede la memoria total del sistema (%u bytes) - se requiere conectar un nuevo Memory Stick",
+                    pid, tamanio, total);
+                return -3;
+            }
             return -2;
         }
     }
