@@ -92,5 +92,7 @@ void esperar_planificacion_habilitada(void);
 void ejecutar_compactacion(void);
 void reubicar_en_ready_por_prioridad(t_pcb* pcb, int prioridad_vieja);
 void liberar_pcb(t_pcb* pcb);
+const char* nombre_estado(Estado estado);
+void log_pasaje_a_exit(t_pcb* pcb);
 
 #endif

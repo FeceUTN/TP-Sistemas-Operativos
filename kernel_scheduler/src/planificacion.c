@@ -1,5 +1,22 @@
 #include "headers/planificacion.h"
 
+const char* nombre_estado(Estado estado){
+    switch(estado){
+        case NEW:          return "NEW";
+        case READY:        return "READY";
+        case EXEC:         return "EXEC";
+        case BLOCKED:      return "BLOCK";
+        case SUSP_BLOCKED: return "SUSP. BLOCK";
+        case SUSP_READY:   return "SUSP. READY";
+        case EXIT:         return "EXIT";
+        default:           return "DESCONOCIDO";
+    }
+}
+
+void log_pasaje_a_exit(t_pcb* pcb){
+    log_info(logger, "## (%d) Pasa del estado %s al estado EXIT", pcb->PID, nombre_estado(pcb->estado));
+}
+
 //------------------PLANIFICACIONES---------------------------
 
 void gestionar_creacion_proceso(char* path_proceso, int prioridad){
@@ -51,6 +68,8 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
 
     if(resultado != 1){
         log_error(logger, "Kernel Memory rechazo la creacion del proceso %d", pcb->PID);
+        log_pasaje_a_exit(pcb);
+        pcb->estado = EXIT;
         pthread_mutex_lock(&mutex_lista_procesos_global);
         list_remove_element(lista_procesos_global, pcb);
         pthread_mutex_unlock(&mutex_lista_procesos_global);
@@ -358,7 +377,7 @@ void cmn(){
     while (1) {
         sem_wait(&sem_procesos_en_ready);
         sem_wait(&cpus_libres);
-        esperar_planificacion_habilitada();   // [FIX]
+        esperar_planificacion_habilitada();
 
         int nivel = -1;
         t_pcb* pcb = obtener_proc_mayor_prioridad(&nivel);
@@ -494,7 +513,7 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
 
     if (cpu_a_desalojar == NULL) return false;
 
-    log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola mas prioritaria por el proceso %d con prioridad %d",
+    log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %d con prioridad %d",
              desalojado->PID, desalojado->prioridad,
              mas_prioritario_en_ready->PID, mas_prioritario_en_ready->prioridad);
 
@@ -527,7 +546,7 @@ bool ordenar_por_prioridad_y_tiempo(void* a, void* b){
 }
 
 void ejecutar_compactacion(void){
-    log_info(logger, "## Inicio de compactacion");
+    log_info(logger, "## Inicio de compactación");
     pausar_planificacion();
 
     int cpus_a_esperar = 0;
@@ -577,10 +596,10 @@ void finalizar_operacion_io_y_ready(uint32_t pid){
     }
 
     if(pcb->estado == BLOCKED){
-        remover_pcb_de_bloqueados(pcb->PID);   // [FIX] recien aca se saca de la lista
+        remover_pcb_de_bloqueados(pcb->PID);
         pcb->estado = READY;
         log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb->PID);
-        log_info(logger, "## (%d) finalizo IO y pasa a READY", pcb->PID);
+        log_info(logger, "## (%d) finalizó IO y pasa a READY", pcb->PID);
         encolar_en_ready(pcb, false);
 
     }else if(pcb->estado == SUSP_BLOCKED){
@@ -588,7 +607,7 @@ void finalizar_operacion_io_y_ready(uint32_t pid){
         pcb->estado = SUSP_READY;
         pcb->momento_suspension = time(NULL);
         log_info(logger, "## (%d) Pasa del estado SUSP. BLOCK al estado SUSP. READY", pcb->PID);
-        log_info(logger, "## (%d) finalizo IO y pasa a SUSP. READY", pcb->PID);
+        log_info(logger, "## (%d) finalizó IO y pasa a SUSP. READY", pcb->PID);
 
         pthread_mutex_lock(&mutex_lista_susp_ready);
         list_add(lista_susp_ready, pcb);
@@ -617,9 +636,6 @@ void encolar_en_ready(t_pcb* pcb, bool al_frente){
     pthread_mutex_unlock(&mutex_cola_ready);
     sem_post(&sem_procesos_en_ready);
 
-    // Con todas las CPUs ocupadas, cmn() queda bloqueado en sem_wait(&cpus_libres)
-    // y nunca llega a evaluar el desalojo por prioridad. Por eso se chequea acá,
-    // en el unico punto de entrada a READY, independiente de si hay CPU libre.
     intentar_desalojo_por_prioridad(pcb);
 }
 
