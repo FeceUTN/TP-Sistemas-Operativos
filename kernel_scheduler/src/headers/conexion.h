@@ -68,7 +68,8 @@ t_pcb* buscar_pcb_global(int pid);
 bool remover_pcb_de_bloqueados(int pid);
 void saltear_contexto_cpu(t_buffer* buffer, uint32_t* pid_out);
 void enviar_interrupcion(t_cpu* cpu, t_motivo_interrupcion motivo);  
-void liberar_cpu(t_cpu* cpu);                                         
+void liberar_cpu(t_cpu* cpu);
+void marcar_espera_kmem(t_cpu* cpu, bool en_espera);                                         
 void desconectar_cpu(t_cpu* cpu);                                      
 
 #endif

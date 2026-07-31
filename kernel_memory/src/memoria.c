@@ -261,11 +261,6 @@ t_hueco* buscar_hueco_worst_fit(uint32_t tamanio){
     return peor;
 }
 
-typedef struct {
-    t_proceso*  proc;
-    t_segmento* seg;
-} t_seg_con_proc;
-
 static bool ordenar_seg_con_proc(void* a, void* b) {
     return ((t_seg_con_proc*)a)->seg->base < ((t_seg_con_proc*)b)->seg->base;
 }

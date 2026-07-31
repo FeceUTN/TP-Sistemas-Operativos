@@ -127,8 +127,16 @@ void liberar_cpu(t_cpu* cpu){
     cpu->pcb_actual = NULL;
     cpu->ocupada = false;
     cpu->motivo_interrupcion = INT_NINGUNA;
+    cpu->en_espera_kmem = false;
     pthread_mutex_unlock(&mutex_lista_cpus);
     sem_post(&cpus_libres);
+}
+
+void marcar_espera_kmem(t_cpu* cpu, bool en_espera){
+    if(cpu == NULL) return;
+    pthread_mutex_lock(&mutex_lista_cpus);
+    cpu->en_espera_kmem = en_espera;
+    pthread_mutex_unlock(&mutex_lista_cpus);
 }
 
 void desconectar_cpu(t_cpu* cpu){
@@ -188,6 +196,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
     nueva_cpu->motivo_interrupcion = INT_NINGUNA;
     nueva_cpu->generacion = 0;
     nueva_cpu->pcb_actual = NULL;
+    nueva_cpu->en_espera_kmem = false;
 
     pthread_mutex_lock(&mutex_lista_cpus);
     list_add(lista_cpus, nueva_cpu);
@@ -230,7 +239,12 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             if(!parsear_numero(args[1], &prioridad)){
                                 log_error(logger, "INIT_PROC con prioridad no numerica: '%s'", args[1]);
                             }else{
+                                /* gestionar_creacion_proceso hace un ida-y-vuelta
+                                 * sincronico con Kernel Memory (OPKM_INIT_PROC); esta
+                                 * CPU no esta ejecutando nada mientras tanto. */
+                                marcar_espera_kmem(cpu, true);
                                 gestionar_creacion_proceso(args[0], (int)prioridad);
+                                marcar_espera_kmem(cpu, false);
                             }
                         }else{
                             log_error(logger, "INIT_PROC con argumentos insuficientes (argc=%d)", argc);
@@ -471,37 +485,28 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             mandar_proc_a_cpu(pcb, cpu);
                             break;
                         }
+                        marcar_espera_kmem(cpu, true);
+
+                        /* crear_segmento() del lado de Kernel Memory ya resuelve todo
+                         * sincronicamente -- incluida una eventual compactacion interna --
+                         * antes de contestar OPKM_RESPUESTA_ALLOC. No existe un estado
+                         * intermedio "estoy compactando, esperame" que haya que sondear
+                         * con sem_fin_compactacion: para esta CPU, respuesta_alloc==2
+                         * significa "ni compactando entra" (crear_segmento devolvio -2
+                         * sin haber intentado compactar), tan terminal como cualquier
+                         * otro fallo. Esperar sem_fin_compactacion aca colgaba para
+                         * siempre, porque Kernel Memory nunca dispara esa notificacion
+                         * en este caso. */
                         pthread_mutex_lock(&mutex_mem_alloc_km);
                         solicitar_creacion_segmento((uint32_t)pcb->PID, (int)id_seg, (int)tam);
                         sem_wait(&sem_respuesta_alloc);
                         int resultado = respuesta_alloc;
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
 
+                        marcar_espera_kmem(cpu, false);
+
                         if(resultado == 1){
                             mandar_proc_a_cpu(pcb, cpu);
-                        }else if(resultado == 2){
-                            sem_wait(&sem_fin_compactacion);
-
-                            pthread_mutex_lock(&mutex_mem_alloc_km);
-                            solicitar_creacion_segmento((uint32_t)pcb->PID, (int)id_seg, (int)tam);
-                            sem_wait(&sem_respuesta_alloc);
-                            resultado = respuesta_alloc;
-                            pthread_mutex_unlock(&mutex_mem_alloc_km);
-
-                            if(resultado == 1){
-                                mandar_proc_a_cpu(pcb, cpu);
-                            }else{
-                                log_error(logger, "## (%d) Out of Memory tras compactar", pcb->PID);
-                                pcb->estado = EXIT;
-                                log_info(logger, "## (%d) finalizo su ejecucion con motivo de OUT_OF_MEMORY", pcb->PID);
-                                mandar_mensaje_liberar_memoria(pcb->PID);
-                                pthread_mutex_lock(&mutex_lista_procesos_global);
-                                list_remove_element(lista_procesos_global, pcb);
-                                pthread_mutex_unlock(&mutex_lista_procesos_global);
-                                liberar_pcb(pcb);
-                                liberar_cpu(cpu);
-                                sem_post(&sem_eventos_memoria);
-                            }
                         }else{
                             log_error(logger, "## (%d) Out of Memory", pcb->PID);
                             pcb->estado = EXIT;
@@ -525,10 +530,14 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             break;
                         }
 
+                        marcar_espera_kmem(cpu, true);
+
                         pthread_mutex_lock(&mutex_mem_alloc_km);
                         solicitar_eliminacion_segmento((uint32_t)pcb->PID, (int)id_seg);
                         sem_wait(&sem_respuesta_alloc);
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+                        marcar_espera_kmem(cpu, false);
 
                         sem_post(&sem_eventos_memoria);
                         mandar_proc_a_cpu(pcb, cpu);

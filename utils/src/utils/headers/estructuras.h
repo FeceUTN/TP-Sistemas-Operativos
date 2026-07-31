@@ -37,10 +37,11 @@ typedef struct{
     int socket;
     int socket_interrupt;
     bool ocupada;
-    bool conectada;              
-    int  motivo_interrupcion;    
-    uint64_t generacion;         
+    bool conectada;
+    int  motivo_interrupcion;
+    uint64_t generacion;
     t_pcb* pcb_actual;
+    bool en_espera_kmem;
 }t_cpu;
 
 typedef struct{

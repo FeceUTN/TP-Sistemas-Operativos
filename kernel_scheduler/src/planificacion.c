@@ -452,7 +452,7 @@ void ejecutar_compactacion(void){
     pthread_mutex_lock(&mutex_lista_cpus);
     for (int i = 0; i < list_size(lista_cpus); i++){
         t_cpu* cpu = list_get(lista_cpus, i);
-        if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL) {
+        if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL && !cpu->en_espera_kmem) {
             cpus_a_esperar++;
         }
     }
@@ -461,7 +461,11 @@ void ejecutar_compactacion(void){
     pthread_mutex_lock(&mutex_lista_cpus);
     for (int i = 0; i < list_size(lista_cpus); i++){
         t_cpu* cpu = list_get(lista_cpus, i);
-        if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL) {
+        if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL && cpu->en_espera_kmem) {
+            log_info(logger, "## CPU %d en espera de Kernel Memory: se excluye de la compactacion", cpu->cpu_id);
+            continue;
+        }
+        if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL && !cpu->en_espera_kmem) {
             cpu->motivo_interrupcion = INT_COMPACTACION;
             uint32_t pid = (uint32_t) cpu->pcb_actual->PID;
             if(cpu->socket_interrupt > 0){

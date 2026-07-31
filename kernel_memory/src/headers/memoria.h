@@ -64,6 +64,10 @@ typedef struct {
     uint32_t tamanio;
 } t_seg_swap_info;
 
+typedef struct {
+    t_proceso*  proc;
+    t_segmento* seg;
+} t_seg_con_proc;
 
 extern t_dictionary* tabla_procesos;
 extern t_list* lista_memory_sticks;
