@@ -16,7 +16,7 @@ trap cleanup SIGINT EXIT
 
 PORT_KMEMORY=9009
 PORT_KSCHEDULER=12507
-PRC_BASE="/home/utnso/plug-n-pray-pruebas"
+PRC_BASE="./plug-n-pray-pruebas"
 GEN_DIR="./scripts/generated"
 
 KMEMORY_CONFIG="./kernel_memory/KMemory.config"
@@ -56,6 +56,7 @@ lanzar_entorno() {
     echo -e "${YELLOW}--------------------------------------------------${NC}"
 
     # 1. Kernel Memory
+    update_config "$KMEMORY_CONFIG" "PATH_SCRIPTS" "$PRC_BASE"
     update_config "$KMEMORY_CONFIG" "SEGMENT_MAX_SIZE" "256"
     update_config "$KMEMORY_CONFIG" "ALLOCATION_STRATEGY" "BEST"
     update_config "$KMEMORY_CONFIG" "INSTRUCTION_DELAY" "500"
