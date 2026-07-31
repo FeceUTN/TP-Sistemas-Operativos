@@ -66,6 +66,10 @@ t_proceso* crear_proceso(uint32_t pid, char* path) {
     proc->instrucciones = NULL;
     proc->cant_instrucciones = 0;
     proc->contexto = crear_contexto();
+
+    if (cargarInstrucciones(proc) < 0) {
+        log_error(logger, "Error al cargar las instrucciones del archivo: %s", proc->ruta);
+    }
  
     log_info(logger, "## PID: %u - Proceso Creado", pid);
     return proc;

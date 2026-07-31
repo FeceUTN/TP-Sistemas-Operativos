@@ -43,34 +43,25 @@ char* obtenerInstruccion(t_proceso* proc, uint32_t pc){
 void enviar_instruccion_proceso(int cliente_fd, t_proceso* proceso, uint32_t pc) {
     char* instruccion = obtenerInstruccion(proceso, pc);
     
-    int resultado;
-    uint32_t len;
-    
-    if (instruccion == NULL) {
-        resultado = -1;
-        len = 0;
-    } else {
-        resultado = 0;
-        len = strlen(instruccion) + 1;
-    }
-
     long instruction_delay = config_get_long_value(config, "INSTRUCTION_DELAY");
     if (instruction_delay > 0) {
         usleep((unsigned int)instruction_delay * 1000);
     }
 
-    uint32_t tamanio_total = sizeof(int) + sizeof(uint32_t) + (resultado == 0 ? len : 0);
-    t_buffer* buffer = crear_buffer(tamanio_total);
-
-    agregar_a_buffer(buffer, &resultado, sizeof(int));
-    agregar_a_buffer(buffer, &len, sizeof(uint32_t));
-    if (resultado == 0) {
+    if (instruccion == NULL) {
+        uint32_t len = 0;
+        t_buffer* buffer = crear_buffer(sizeof(uint32_t));
+        agregar_a_buffer(buffer, &len, sizeof(uint32_t));
+        empaquetar(buffer, cliente_fd, OP_INSTRUCCION_OK);
+    } else {
+        uint32_t len = strlen(instruccion) + 1;
+        t_buffer* buffer = crear_buffer(sizeof(uint32_t) + len);
+        
+        agregar_a_buffer(buffer, &len, sizeof(uint32_t));
         agregar_a_buffer(buffer, instruccion, len);
-    }
 
-    empaquetar(buffer, cliente_fd, OP_FETCH_INSTRUCCION);
+        empaquetar(buffer, cliente_fd, OP_INSTRUCCION_OK);
 
-    if (resultado == 0) {
         log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", 
                  proceso->PID, pc, instruccion);
     }
@@ -120,9 +111,7 @@ void enviar_contexto_proceso(int cliente_fd, t_proceso* proceso) {
 void actualizar_contexto_proceso(t_proceso* proceso, void* datos_contexto) {
     t_contexto* ctx = proceso->contexto;
     uint8_t* ptr = (uint8_t*) datos_contexto;
-    uint32_t pid_recibido;
  
-    memcpy(&pid_recibido, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
     memcpy(&ctx->PC, ptr, sizeof(uint32_t)); ptr += sizeof(uint32_t);
  
     memcpy(&ctx->AX, ptr, sizeof(uint8_t)); ptr += sizeof(uint8_t);

@@ -1,6 +1,8 @@
 #include "headers/conexiones.h"
 #include "headers/coordinacion.h"
 
+pthread_mutex_t mutex_envio_scheduler = PTHREAD_MUTEX_INITIALIZER;
+
 int crearServer(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
     int server_fd = iniciar_servidor(puerto);
@@ -92,6 +94,7 @@ void* atender_cliente_nuevo(void* arg){
     case KSCHEDULER:
         fd_KScheduler = cliente_fd;
         log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", fd_KScheduler);
+        eliminar_paquete(paquete);
         resultado = manejoKScheduler(cliente_fd);
         if(resultado < 0){
             log_error(logger, "Error en Kernel Scheduler");
@@ -145,7 +148,9 @@ int manejoKScheduler(int cliente_fd){
                 int respuesta = espacioLibre();
                 t_buffer* mensaje = crear_buffer(sizeof(int));
                 agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ESPACIO);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 break;
             }
             
@@ -170,7 +175,9 @@ int manejoKScheduler(int cliente_fd){
 
                 t_buffer* mensaje = crear_buffer(sizeof(int));
                 agregar_a_buffer(mensaje, &respuesta, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_INIT);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 break;
             }
 
@@ -201,7 +208,9 @@ int manejoKScheduler(int cliente_fd){
 
                 t_buffer* mensaje = crear_buffer(sizeof(int));
                 agregar_a_buffer(mensaje, &respuesta_alloc, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ALLOC);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 break;
             }
 
@@ -222,7 +231,9 @@ int manejoKScheduler(int cliente_fd){
 
                 t_buffer* mensaje = crear_buffer(sizeof(uint32_t));
                 agregar_a_buffer(mensaje, &pid, sizeof(uint32_t));
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_WRITE_OK);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 break;
             }
 
@@ -243,7 +254,9 @@ int manejoKScheduler(int cliente_fd){
                 agregar_a_buffer(mensaje, &tamanio, sizeof(int));
                 agregar_a_buffer(mensaje, datos_leidos, tamanio);
 
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_LECTURA_STDOUT);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 free(datos_leidos);
                 break;
             }
@@ -265,7 +278,9 @@ int manejoKScheduler(int cliente_fd){
 
                 t_buffer* mensaje = crear_buffer(sizeof(int));
                 agregar_a_buffer(mensaje, &respuesta_espacio, sizeof(int));
+                pthread_mutex_lock(&mutex_envio_scheduler);
                 empaquetar(mensaje, cliente_fd, OPKM_RESPUESTA_ESPACIO);
+                pthread_mutex_unlock(&mutex_envio_scheduler);
                 break;
             }
 
@@ -364,12 +379,10 @@ int manejoCPU(int cliente_fd, uint32_t cpu_id) {
                 if (proc != NULL) {
                     enviar_instruccion_proceso(cliente_fd, proc, pc);
                 } else {
-                    int err = -1;
                     uint32_t len = 0;
-                    t_buffer* msg = crear_buffer(sizeof(int) + sizeof(uint32_t));
-                    agregar_a_buffer(msg, &err, sizeof(int));
+                    t_buffer* msg = crear_buffer(sizeof(uint32_t));
                     agregar_a_buffer(msg, &len, sizeof(uint32_t));
-                    empaquetar(msg, cliente_fd, OP_FETCH_INSTRUCCION);
+                    empaquetar(msg, cliente_fd, OP_INSTRUCCION_OK); 
                 }
                 pthread_mutex_unlock(&mutex_tabla_procesos);
                 break;
@@ -447,7 +460,10 @@ void notificar_stick_KScheduler(uint32_t tamanio_stick){
     int espacio = espacioLibre();
     t_buffer* buffer = crear_buffer(sizeof(int));
     agregar_a_buffer(buffer, &espacio, sizeof(int));
+    
+    pthread_mutex_lock(&mutex_envio_scheduler);
     empaquetar(buffer, fd_KScheduler, OPKM_NUEVO_STICK);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
 }
 
 void notificar_memoria_corrupta(void) {
@@ -456,7 +472,11 @@ void notificar_memoria_corrupta(void) {
         return;
     } 
     t_buffer* buffer = crear_buffer(0);
+    
+    pthread_mutex_lock(&mutex_envio_scheduler);
     empaquetar(buffer, fd_KScheduler, OPKM_MEM_CORRUPTA);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
+    
     log_error(logger, "## Memory Stick desconectado - Memoria corrupta");
 }
 
@@ -467,7 +487,10 @@ int solicitar_compactacion_KScheduler(void) {
     }
 
     t_buffer* buf = crear_buffer(0);
+    
+    pthread_mutex_lock(&mutex_envio_scheduler);
     empaquetar(buf, fd_KScheduler, OPKM_COMPACTAR);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
 
     t_paquete* resp = recibir_paquete(fd_KScheduler);
     if (resp == NULL) return -1;
@@ -480,6 +503,10 @@ int solicitar_compactacion_KScheduler(void) {
 int notificar_fin_compactacion_KScheduler(void) {
     if (fd_KScheduler < 0) return -1;
     t_buffer* buf = crear_buffer(0);
+    
+    pthread_mutex_lock(&mutex_envio_scheduler);
     empaquetar(buf, fd_KScheduler, OPKM_FIN_COMPACTACION);
+    pthread_mutex_unlock(&mutex_envio_scheduler);
+    
     return 0;
 }

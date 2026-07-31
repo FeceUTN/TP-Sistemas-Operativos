@@ -1,15 +1,14 @@
 #ifndef CONEXION_H_
 #define CONEXION_H_
 
-#include<commons/log.h>
-#include<commons/config.h>
-#include<stdbool.h>
-#include<utils/headers/conexiones.h>
-#include"headers/planificacion.h"
-#include<utils/headers/serializacion.h>
-#include<utils/headers/cod_ops.h>
-#include<utils/headers/estructuras.h>
-#include"commons/log.h"
+#include <commons/log.h>
+#include <commons/config.h>
+#include <stdbool.h>
+#include <utils/headers/conexiones.h>
+#include "headers/planificacion.h"
+#include <utils/headers/serializacion.h>
+#include <utils/headers/cod_ops.h>
+#include <utils/headers/estructuras.h>
 
 extern t_config* config;
 extern t_log* logger;
@@ -46,9 +45,9 @@ int crear_server();
 int conectar_cliente(int server_fd);
 int iniciar_conexion_kmem(char* ip, long puerto);
 void* atender_cliente(void* arg);
-void manejar_conexion_cpu(int socket_cliente);
-void manejar_conexion_cpu_interrupt(int socket_cliente);
-void manejar_conexion_io(int socket_cliente);
+void manejar_conexion_cpu(int socket_cliente, int cpu_id);
+void manejar_conexion_cpu_interrupt(int socket_cliente, int cpu_id);
+void manejar_conexion_io(int socket_cliente, t_paquete* paquete);
 void* escuchar_kernel_memory(void* arg);
 void disparar_bsod();
 t_recurso* buscar_recurso(char* nombre_recurso);

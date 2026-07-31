@@ -31,6 +31,9 @@
     {
       "name": "io",
       "path": "io"
+    },
+    {
+      "path": "plug-n-pray-pruebas"
     }
   ],
   "settings": {

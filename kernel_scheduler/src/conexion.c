@@ -1,5 +1,7 @@
 #include <headers/conexion.h>
 
+pthread_mutex_t mutex_socket_kmem = PTHREAD_MUTEX_INITIALIZER;
+
 int crear_server(){
     server_fd = iniciar_servidor(puerto_escucha);
     if(server_fd < 0){
@@ -81,30 +83,38 @@ void* atender_cliente(void* arg){
     int socket_cliente = *(int*) arg;
     free(arg);
 
-    int opcode = -1;
-    int bytes = recv(socket_cliente,&opcode,sizeof(int),MSG_WAITALL);
+    t_paquete* paquete = recibir_paquete(socket_cliente);
 
-    if(bytes != sizeof(int)){
-        log_error(logger, "Handshake incompleto, se cierra el socket %d", socket_cliente);
+    if(paquete == NULL){
+        log_error(logger, "Handshake incompleto o fallido, se cierra el socket %d", socket_cliente);
         close(socket_cliente);
         return NULL;
     }
 
-    switch(opcode){
+    int cpu_id = -1;
+
+    switch(paquete->codigo_operacion){
         case HSK_CPU:
-            manejar_conexion_cpu(socket_cliente);
+            leer_de_buffer(paquete->buffer, &cpu_id, sizeof(int));
+            log_info(logger, "## CPU %d Conectada", cpu_id);
+            eliminar_paquete(paquete);
+            manejar_conexion_cpu(socket_cliente, cpu_id);
             break;
 
         case HSK_CPU_INTERRUPT:
-            manejar_conexion_cpu_interrupt(socket_cliente);
+            leer_de_buffer(paquete->buffer, &cpu_id, sizeof(int));
+            log_info(logger, "## CPU %d Conectada (canal interrupt)", cpu_id);
+            eliminar_paquete(paquete);
+            manejar_conexion_cpu_interrupt(socket_cliente, cpu_id);
             break;
 
         case HSK_IO:
-            manejar_conexion_io(socket_cliente);
+            manejar_conexion_io(socket_cliente, paquete);
             break;
 
         default:
-            log_error(logger, "Handshake desconocido: %d", opcode);
+            log_error(logger, "Handshake desconocido: %d", paquete->codigo_operacion);
+            eliminar_paquete(paquete);
             close(socket_cliente);
             break;
     }
@@ -168,20 +178,7 @@ void enviar_interrupcion(t_cpu* cpu, t_motivo_interrupcion motivo){
     empaquetar(buffer, fd, OP_INTERRUPT_FIN_QUANTUM);
 }
 
-//---------------------- CONEXION CPU (DISPATCH) ----------------------
-
-void manejar_conexion_cpu(int socket_cliente){
-    int cpu_id = -1;
-    int bytes = recv(socket_cliente,&cpu_id,sizeof(int), MSG_WAITALL);
-
-    if(bytes != sizeof(int)){
-        log_error(logger,"## NO SE PUDO CONECTAR CPU (handshake incompleto)");
-        close(socket_cliente);
-        return;
-    }
-
-    log_info(logger, "## CPU %d Conectada", cpu_id);
-
+void manejar_conexion_cpu(int socket_cliente, int cpu_id){
     t_cpu* nueva_cpu = malloc(sizeof(t_cpu));
     nueva_cpu->cpu_id = cpu_id;
     nueva_cpu->socket = socket_cliente;
@@ -637,18 +634,7 @@ void manejar_conexion_cpu(int socket_cliente){
     desconectar_cpu(obtener_cpu(socket_cliente));
 }
 
-void manejar_conexion_cpu_interrupt(int socket_cliente){
-    int cpu_id = -1;
-    int bytes = recv(socket_cliente, &cpu_id, sizeof(int), MSG_WAITALL);
-
-    if(bytes != sizeof(int)){
-        log_error(logger,"## NO SE PUDO CONECTAR CPU INTERRUPT");
-        close(socket_cliente);
-        return;
-    }
-
-    log_info(logger, "## CPU %d Conectada (canal interrupt)", cpu_id);
-
+void manejar_conexion_cpu_interrupt(int socket_cliente, int cpu_id){
     t_cpu* cpu_existente = NULL;
     for(int intento = 0; intento < 100 && cpu_existente == NULL; intento++){
         pthread_mutex_lock(&mutex_lista_cpus);
@@ -670,28 +656,24 @@ void manejar_conexion_cpu_interrupt(int socket_cliente){
     }
 }
 
-//---------------------- CONEXION IO ----------------------
+void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
+    int tamanio_nombre = paquete->buffer->size;
 
-void manejar_conexion_io(int socket_cliente){
-    int tamanio_nombre = 0;
-    if(recv(socket_cliente, &tamanio_nombre, sizeof(int), MSG_WAITALL) != sizeof(int)
-       || tamanio_nombre <= 0 || tamanio_nombre > 256){
+    if(tamanio_nombre <= 0 || tamanio_nombre > 256){
         log_error(logger, "Handshake de IO invalido");
+        eliminar_paquete(paquete);
         close(socket_cliente);
         return;
     }
 
     char* nombre_io = malloc(tamanio_nombre + 1);
-    if(recv(socket_cliente, nombre_io, tamanio_nombre, MSG_WAITALL) != tamanio_nombre){
-        log_error(logger, "No se pudo leer el nombre de la IO");
-        free(nombre_io);
-        close(socket_cliente);
-        return;
-    }
+    memcpy(nombre_io, paquete->buffer->stream, tamanio_nombre);
     nombre_io[tamanio_nombre] = '\0';
+    
+    eliminar_paquete(paquete);
 
     t_io* modulo_io = malloc(sizeof(t_io));
-    modulo_io->nombre = string_duplicate(nombre_io);
+    modulo_io->nombre = nombre_io;
     modulo_io->socket = socket_cliente;
     modulo_io->ocupada = false;
     modulo_io->cola_peticiones = queue_create();
@@ -702,16 +684,15 @@ void manejar_conexion_io(int socket_cliente){
     pthread_mutex_unlock(&mutex_lista_ios);
 
     log_info(logger, "## Modulo IO %s conectado", nombre_io);
-    free(nombre_io);
 
     while(1){
-        t_paquete* paquete = recibir_paquete(socket_cliente);
-        if(paquete == NULL) break;
+        t_paquete* paq_io = recibir_paquete(socket_cliente);
+        if(paq_io == NULL) break;
 
-        switch(paquete->codigo_operacion){
+        switch(paq_io->codigo_operacion){
             case OP_IO_FIN: {
                 uint32_t pid_desbl;
-                leer_de_buffer(paquete->buffer, &pid_desbl, sizeof(uint32_t));
+                leer_de_buffer(paq_io->buffer, &pid_desbl, sizeof(uint32_t));
 
                 pthread_mutex_lock(&mutex_lista_ios);
                 t_io* io_actual = buscar_io_por_socket(socket_cliente);
@@ -727,11 +708,11 @@ void manejar_conexion_io(int socket_cliente){
 
             case OP_IO_FIN_STDIN: {
                 uint32_t pid_desbl, tamanio;
-                leer_de_buffer(paquete->buffer, &pid_desbl, sizeof(uint32_t));
-                leer_de_buffer(paquete->buffer, &tamanio, sizeof(uint32_t));
+                leer_de_buffer(paq_io->buffer, &pid_desbl, sizeof(uint32_t));
+                leer_de_buffer(paq_io->buffer, &tamanio, sizeof(uint32_t));
 
                 void* buffer_teclado = malloc(tamanio);
-                leer_de_buffer(paquete->buffer, buffer_teclado, tamanio);
+                leer_de_buffer(paq_io->buffer, buffer_teclado, tamanio);
 
                 pthread_mutex_lock(&mutex_lista_ios);
                 t_io* io_actual = buscar_io_por_socket(socket_cliente);
@@ -758,10 +739,10 @@ void manejar_conexion_io(int socket_cliente){
             }
 
             default:
-                log_warning(logger, "## Opcode desconocido desde IO: %d", paquete->codigo_operacion);
+                log_warning(logger, "## Opcode desconocido desde IO: %d", paq_io->codigo_operacion);
                 break;
         }
-        eliminar_paquete(paquete);
+        eliminar_paquete(paq_io);
     }
 
     pthread_mutex_lock(&mutex_lista_ios);
@@ -776,8 +757,6 @@ void manejar_conexion_io(int socket_cliente){
     pthread_mutex_unlock(&mutex_lista_ios);
     close(socket_cliente);
 }
-
-//---------------------- ESCUCHA KERNEL MEMORY ----------------------
 
 void* escuchar_kernel_memory(void* arg){
     int socket_memoria = *(int*)arg;
@@ -910,8 +889,6 @@ void disparar_bsod(){
     exit(EXIT_FAILURE);
 }
 
-//-------------------- AUXILIARES ----------------------
-
 t_pcb* buscar_pcb_global(int pid){
     t_pcb* pcb = NULL;
     pthread_mutex_lock(&mutex_lista_procesos_global);
@@ -993,7 +970,9 @@ void mandar_mensaje_liberar_memoria(uint32_t pid){
     buffer->stream = malloc(buffer->size);
 
     memcpy(buffer->stream, &pid, sizeof(uint32_t));
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer, socket_conexion, OPKM_FIN_PROC);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
 void aplicar_herencia_prioridad(t_recurso* recurso, t_pcb* pcb_bloqueado){
@@ -1035,7 +1014,7 @@ void desencolar_siguiente_peticion(t_io* io_actual){
             t_peticion_io* sig_peticion = queue_pop(io_actual->cola_peticiones);
 
             if(sig_peticion->tipo == PETICION_IO_GENERICA){
-                enviar_pid_y_parametro(io_actual->socket, OPIO_EXECUTE_PROC, sig_peticion->pcb->PID, (uint32_t)sig_peticion->unidades_de_trabajo);
+                enviar_pid_y_parametro(io_actual->socket, OP_IO_SLEEP, sig_peticion->pcb->PID, (uint32_t)sig_peticion->unidades_de_trabajo);
                 free(sig_peticion);
 
             }else if(sig_peticion->tipo == PETICION_IO_STDIN){
@@ -1066,7 +1045,9 @@ void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio,
     offset += sizeof(int);
     memcpy(buffer_mem->stream + offset, datos, tamanio);
 
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer_mem, socket_conexion, OPKM_WRITE);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
 void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, int op_code_lectura){
@@ -1081,7 +1062,9 @@ void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, i
     offset += sizeof(uint32_t);
     memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
 
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer_mem, socket_conexion, op_code_lectura);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
 void enviar_pid_y_parametro(int socket_destino, int op_code, uint32_t pid, uint32_t parametro){
@@ -1109,7 +1092,9 @@ void solicitar_creacion_segmento(uint32_t pid, int id_segmento, int tamanio){
     offset += sizeof(int);
     memcpy(buffer_km->stream + offset, &tamanio, sizeof(int));
 
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer_km, socket_conexion, OPKM_CREAR_SEGMENTO);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
 void solicitar_eliminacion_segmento(uint32_t pid, int id_segmento){
@@ -1122,6 +1107,7 @@ void solicitar_eliminacion_segmento(uint32_t pid, int id_segmento){
     offset += sizeof(uint32_t);
     memcpy(buffer_km->stream + offset, &id_segmento, sizeof(int));
 
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer_km, socket_conexion, OPKM_ELIMINAR_SEGMENTO);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
-

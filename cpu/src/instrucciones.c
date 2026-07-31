@@ -31,6 +31,7 @@ static void preparar_syscall(cpu_state_t* cpu, int tipo, instruccion_t* inst) {
     cpu->ultima_syscall.argc = inst->argc;
     for (int i = 0; i < inst->argc; i++) {
         strncpy(cpu->ultima_syscall.args[i], inst->args[i], MAX_LARGO_ARGS - 1);
+        cpu->ultima_syscall.args[i][MAX_LARGO_ARGS - 1] = '\0';
     }
 }
 
