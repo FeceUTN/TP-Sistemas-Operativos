@@ -37,8 +37,10 @@ typedef struct {
     int fd;
     uint32_t tamanio;
     uint32_t base_global;
+    pthread_mutex_t mutex_operacion;
     sem_t sem_respuesta;
     void* buffer_respuesta;
+    bool conectado;
 } t_memory_stick;
 
 typedef struct {

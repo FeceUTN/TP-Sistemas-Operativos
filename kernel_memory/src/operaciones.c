@@ -185,14 +185,21 @@ int escritura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer
 }
 
 static t_memory_stick* stick_para_dir(uint32_t dir, uint32_t* offset_local) {
+    t_memory_stick* encontrado = NULL;
+
+    pthread_mutex_lock(&mutex_lista_sticks);
     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
         t_memory_stick* s = list_get(lista_memory_sticks, i);
+        if (!s->conectado) continue;   // stick caido: su rango ya no es utilizable
         if (dir >= s->base_global && dir < s->base_global + s->tamanio) {
             *offset_local = dir - s->base_global;
-            return s;
+            encontrado = s;
+            break;
         }
     }
-    return NULL;
+    pthread_mutex_unlock(&mutex_lista_sticks);
+
+    return encontrado;
 }
 
 int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino) {
@@ -212,21 +219,26 @@ int leer_de_sticks(uint32_t dir_fisica, size_t size, void* buffer_destino) {
         uint32_t disponible = stick->tamanio - offset_local;
         uint32_t a_leer = (restante < disponible) ? (uint32_t)restante : disponible;
  
+        pthread_mutex_lock(&stick->mutex_operacion);
+
         t_buffer* req = crear_buffer(sizeof(uint32_t) * 2);
         agregar_a_buffer(req, &offset_local, sizeof(uint32_t));
         agregar_a_buffer(req, &a_leer, sizeof(uint32_t));
         empaquetar(req, stick->fd, OPCPU_READ);
- 
+
         sem_wait(&stick->sem_respuesta);
- 
-        if (stick->buffer_respuesta != NULL) {
-            memcpy((char*)buffer_destino + leido, stick->buffer_respuesta, a_leer);
-            free(stick->buffer_respuesta);
-            stick->buffer_respuesta = NULL;
-        } else {
+
+        if (stick->buffer_respuesta == NULL) {
+            pthread_mutex_unlock(&stick->mutex_operacion);
             return -1;
         }
- 
+
+        memcpy((char*)buffer_destino + leido, stick->buffer_respuesta, a_leer);
+        free(stick->buffer_respuesta);
+        stick->buffer_respuesta = NULL;
+
+        pthread_mutex_unlock(&stick->mutex_operacion);
+
         leido += a_leer;
         restante -= a_leer;
     }
@@ -249,16 +261,20 @@ int escribir_en_sticks(uint32_t dir_fisica, size_t size, void* buffer_origen) {
  
         uint32_t disponible  = stick->tamanio - offset_local;
         uint32_t a_escribir  = (restante < disponible) ? (uint32_t)restante : disponible;
- 
+
+        pthread_mutex_lock(&stick->mutex_operacion);
+
         uint32_t payload = sizeof(uint32_t) * 2 + a_escribir;
         t_buffer* req    = crear_buffer(payload);
         agregar_a_buffer(req, &offset_local, sizeof(uint32_t));
         agregar_a_buffer(req, &a_escribir,   sizeof(uint32_t));
         agregar_a_buffer(req, (char*)buffer_origen + escrito, a_escribir);
         empaquetar(req, stick->fd, OPCPU_WRITE);
- 
+
         sem_wait(&stick->sem_respuesta);
- 
+
+        pthread_mutex_unlock(&stick->mutex_operacion);
+
         escrito  += a_escribir;
         restante -= a_escribir;
     }

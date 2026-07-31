@@ -4,10 +4,15 @@
 
 uint32_t memoria_total_disponible() {
     uint32_t total = 0;
+
+    pthread_mutex_lock(&mutex_lista_sticks);
     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
         t_memory_stick* stick = list_get(lista_memory_sticks, i);
+        if (!stick->conectado) continue;   // un stick caido ya no aporta memoria
         total += stick->tamanio;
     }
+    pthread_mutex_unlock(&mutex_lista_sticks);
+
     return total;
 }
 
@@ -143,12 +148,6 @@ bool ordenar_por_base(void* a, void* b) {
     return ((t_segmento*)a)->base < ((t_segmento*)b)->base;
 }
 
-/* tabla_procesos guarda tanto t_proceso* (clave "<pid>") como t_dictionary*
- * con la info de swap de procesos suspendidos (clave "<pid>_swap", ver
- * suspender_proceso). dictionary_elements() trae los dos tipos mezclados,
- * asi que hay que filtrar por la clave para no castear un t_dictionary*
- * como si fuera un t_proceso* (eso corrompe memoria: ver obtener_huecos_libres
- * y compactar_memoria). */
 static t_list* obtener_procesos_reales() {
     t_list* resultado = list_create();
 
@@ -432,23 +431,7 @@ int suspender_proceso(uint32_t pid) {
     return 0;
 }
 
-int dessuspender_proceso(uint32_t pid) {
-    char pid_str[12];
-    snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
-
-    pthread_mutex_lock(&mutex_tabla_procesos);
-    t_dictionary* swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_str);
-    if (swap_segs == NULL) {
-        pthread_mutex_unlock(&mutex_tabla_procesos);
-        return -1;
-    }
- 
-    t_proceso* proc = obtener_proceso(pid);
-    if (proc == NULL) {
-        pthread_mutex_unlock(&mutex_tabla_procesos);
-        return -1;
-    }
- 
+static int restaurar_segmentos_de_swap(t_proceso* proc, t_dictionary* swap_segs) {
     t_list* tabla = proc->contexto->tabla_segmentos;
     t_list* restaurados = list_create();
     bool falto_espacio = false;
@@ -492,19 +475,79 @@ int dessuspender_proceso(uint32_t pid) {
     }
 
     if (falto_espacio) {
-        log_error(logger, "## Inicio rollback: PID %u, segmentos restaurados revertidos", pid);
+        log_error(logger, "## Inicio rollback: PID %u, segmentos restaurados revertidos", proc->PID);
 
         for (int j = 0; j < list_size(restaurados); j++) {
             t_segmento* seg_restaurado = list_get(restaurados, j);
             seg_restaurado->base = 0;
             seg_restaurado->limite = 0;
         }
+    }
 
-        list_destroy(restaurados);
+    list_destroy(restaurados);
+    return falto_espacio ? -1 : 0;
+}
+
+int dessuspender_proceso(uint32_t pid) {
+    char pid_str[12];
+    snprintf(pid_str, sizeof(pid_str), "%u_swap", pid);
+
+    pthread_mutex_lock(&mutex_tabla_procesos);
+    t_dictionary* swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_str);
+    if (swap_segs == NULL) {
         pthread_mutex_unlock(&mutex_tabla_procesos);
         return -1;
     }
 
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
+
+    t_list* tabla = proc->contexto->tabla_segmentos;
+
+    uint32_t total_necesario = 0;
+    for (int i = 0; i < list_size(tabla); i++) {
+        t_segmento* seg = list_get(tabla, i);
+        char key[16];
+        snprintf(key, sizeof(key), "%u", seg->id);
+        t_seg_swap_info* info = (t_seg_swap_info*) dictionary_get(swap_segs, key);
+        if (info != NULL) total_necesario += info->tamanio;
+    }
+
+    if (total_necesario > 0 && !hay_espacio_total(total_necesario)) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
+
+    if (restaurar_segmentos_de_swap(proc, swap_segs) < 0) {
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+
+        if (solicitar_compactacion_KScheduler() != 0) {
+            return -1;
+        }
+        pthread_mutex_lock(&mutex_compactacion);
+        compactar_memoria();
+        pthread_mutex_unlock(&mutex_compactacion);
+        int res = notificar_fin_compactacion_KScheduler();
+
+        pthread_mutex_lock(&mutex_tabla_procesos);
+
+        swap_segs = (t_dictionary*) dictionary_get(tabla_procesos, pid_str);
+        proc = obtener_proceso(pid);
+        if (res < 0 || swap_segs == NULL || proc == NULL) {
+            pthread_mutex_unlock(&mutex_tabla_procesos);
+            return -1;
+        }
+
+        if (restaurar_segmentos_de_swap(proc, swap_segs) < 0) {
+            pthread_mutex_unlock(&mutex_tabla_procesos);
+            return -1;
+        }
+    }
+
+    /* Entro todo: recien ahora se sueltan los bloques y la info de SWAP. */
     void liberar_swap_info_restaurado(void* value) {
         t_seg_swap_info* info = (t_seg_swap_info*) value;
         if (info == NULL) return;
@@ -513,7 +556,6 @@ int dessuspender_proceso(uint32_t pid) {
         free(info);
     }
 
-    list_destroy(restaurados);
     dictionary_remove(tabla_procesos, pid_str);
     dictionary_destroy_and_destroy_elements(swap_segs, liberar_swap_info_restaurado);
     pthread_mutex_unlock(&mutex_tabla_procesos);

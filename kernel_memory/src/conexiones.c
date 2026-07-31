@@ -1,7 +1,15 @@
 #include "headers/conexiones.h"
 #include "headers/coordinacion.h"
+#include <commons/collections/queue.h>
+#include <semaphore.h>
+#include <stdbool.h>
 
 pthread_mutex_t mutex_envio_scheduler = PTHREAD_MUTEX_INITIALIZER;
+static t_queue* cola_peticiones_scheduler = NULL;
+static pthread_mutex_t mutex_cola_peticiones_scheduler;
+static sem_t sem_peticiones_scheduler;
+static sem_t sem_compactacion_ok;
+static volatile bool scheduler_desconectado = false;
 
 int crearServer(){
     long puerto = config_get_long_value(config, "PUERTO_ESCUCHA");
@@ -136,14 +144,7 @@ void* atender_cliente_nuevo(void* arg){
     return NULL;    
 }
 
-int manejoKScheduler(int cliente_fd){
-    while (1) {
-        t_paquete* paquete = recibir_paquete(cliente_fd);
-        if(paquete == NULL){
-            close(cliente_fd);
-            return -1;
-        }
-
+static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
         switch (paquete->codigo_operacion){
             
             case OPKM_MEM_LIBRE: {
@@ -310,7 +311,69 @@ int manejoKScheduler(int cliente_fd){
             }
         }
         eliminar_paquete(paquete);
+}
+
+static void* worker_peticiones_scheduler(void* arg){
+    int cliente_fd = *(int*) arg;
+    free(arg);
+
+    while (1) {
+        sem_wait(&sem_peticiones_scheduler);
+
+        pthread_mutex_lock(&mutex_cola_peticiones_scheduler);
+        t_paquete* paquete = queue_is_empty(cola_peticiones_scheduler)
+                           ? NULL
+                           : queue_pop(cola_peticiones_scheduler);
+        pthread_mutex_unlock(&mutex_cola_peticiones_scheduler);
+
+        if (paquete == NULL) {
+            if (scheduler_desconectado) break;
+            continue;
+        }
+
+        procesar_peticion_scheduler(cliente_fd, paquete);
     }
+
+    return NULL;
+}
+
+int manejoKScheduler(int cliente_fd){
+    scheduler_desconectado = false;
+    cola_peticiones_scheduler = queue_create();
+    pthread_mutex_init(&mutex_cola_peticiones_scheduler, NULL);
+    sem_init(&sem_peticiones_scheduler, 0, 0);
+    sem_init(&sem_compactacion_ok, 0, 0);
+
+    int* fd_worker = malloc(sizeof(int));
+    *fd_worker = cliente_fd;
+
+    pthread_t hilo_worker;
+    pthread_create(&hilo_worker, NULL, worker_peticiones_scheduler, fd_worker);
+    pthread_detach(hilo_worker);
+
+    while (1) {
+        t_paquete* paquete = recibir_paquete(cliente_fd);
+
+        if (paquete == NULL) {
+            scheduler_desconectado = true;
+            sem_post(&sem_compactacion_ok);      // destraba una compactacion en curso
+            sem_post(&sem_peticiones_scheduler); // destraba al worker
+            close(cliente_fd);
+            return -1;
+        }
+
+        if (paquete->codigo_operacion == OPKM_COMPACTAR_OK) {
+            eliminar_paquete(paquete);
+            sem_post(&sem_compactacion_ok);
+            continue;
+        }
+
+        pthread_mutex_lock(&mutex_cola_peticiones_scheduler);
+        queue_push(cola_peticiones_scheduler, paquete);
+        pthread_mutex_unlock(&mutex_cola_peticiones_scheduler);
+        sem_post(&sem_peticiones_scheduler);
+    }
+
     return 0;
 }
 
@@ -319,9 +382,11 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
     stick->fd = cliente_fd;
     stick->tamanio = tamanio_stick;
     
+    pthread_mutex_init(&stick->mutex_operacion, NULL);
     sem_init(&stick->sem_respuesta, 0, 0);
     stick->buffer_respuesta = NULL;
-    
+    stick->conectado = true;
+
     pthread_mutex_lock(&mutex_lista_sticks);
     
     uint32_t base_asignada = 0;
@@ -344,6 +409,14 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
         
         if(paquete == NULL){
             log_error(logger, "Se perdió la conexión con el Memory Stick (FD: %d).", cliente_fd);
+
+            pthread_mutex_lock(&mutex_lista_sticks);
+            stick->conectado = false;
+            pthread_mutex_unlock(&mutex_lista_sticks);
+
+            stick->buffer_respuesta = NULL;
+            sem_post(&stick->sem_respuesta);
+
             notificar_memoria_corrupta();
             break;
         }
@@ -539,17 +612,14 @@ int solicitar_compactacion_KScheduler(void) {
     }
 
     t_buffer* buf = crear_buffer(0);
-    
+
     pthread_mutex_lock(&mutex_envio_scheduler);
     empaquetar(buf, fd_KScheduler, OPKM_COMPACTAR);
     pthread_mutex_unlock(&mutex_envio_scheduler);
 
-    t_paquete* resp = recibir_paquete(fd_KScheduler);
-    if (resp == NULL) return -1;
+    sem_wait(&sem_compactacion_ok);
 
-    int ok = (resp->codigo_operacion == OPKM_COMPACTAR_OK) ? 0 : -1;
-    eliminar_paquete(resp);
-    return ok;
+    return scheduler_desconectado ? -1 : 0;
 }
 
 int notificar_fin_compactacion_KScheduler(void) {
