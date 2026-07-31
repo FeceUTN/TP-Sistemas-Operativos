@@ -93,7 +93,7 @@ echo -e "${GREEN}=== PREPARANDO ENTORNO PARA PRUEBA PLANIFICACIÓN CORTO PLAZO =
 cleanup
 compilar_todo
 
-lanzar_entorno "$PRC_BASE/PCP.prc"
+lanzar_entorno "PCP.prc"
 
 echo -e "\n${BLUE}>>> Revisa los logs: los procesos deben desalojarse por prioridad multinivel"
 echo -e ">>> y los que corren bajo RR deben alternar respetando el quantum."

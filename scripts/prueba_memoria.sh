@@ -72,7 +72,7 @@ lanzar_entorno() {
     update_config "$KSCHEDULER_CONFIG" "RR_QUANTUM" "1500"
     update_config "$KSCHEDULER_CONFIG" "QUEUE_PREEMPTION" "TRUE"
     update_config "$KSCHEDULER_CONFIG" "SUSPENSION_TIMEOUT" "35000"
-    ./kernel_scheduler/bin/kernel_scheduler "$KSCHEDULER_CONFIG" "$PRC_BASE/PLANI_MEM.prc" > ./kernel_scheduler/kernel_scheduler.log 2>&1 &
+    ./kernel_scheduler/bin/kernel_scheduler "$KSCHEDULER_CONFIG" "PLANI_MEM.prc" > ./kernel_scheduler/kernel_scheduler.log 2>&1 &
     wait_for_port "127.0.0.1" "$PORT_KSCHEDULER" "Kernel Scheduler"
 
     # 4. CPU

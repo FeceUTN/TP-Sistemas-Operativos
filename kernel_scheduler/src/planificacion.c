@@ -530,6 +530,11 @@ void encolar_en_ready(t_pcb* pcb, bool al_frente){
     }
     pthread_mutex_unlock(&mutex_cola_ready);
     sem_post(&sem_procesos_en_ready);
+
+    // Con todas las CPUs ocupadas, cmn() queda bloqueado en sem_wait(&cpus_libres)
+    // y nunca llega a evaluar el desalojo por prioridad. Por eso se chequea acá,
+    // en el unico punto de entrada a READY, independiente de si hay CPU libre.
+    intentar_desalojo_por_prioridad(pcb);
 }
 
 void liberar_pcb(t_pcb* pcb){
