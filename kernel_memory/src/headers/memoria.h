@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include "headers/main.h"
 #include "utils/headers/cod_ops.h"
 #include "utils/headers/serializacion.h"
@@ -36,6 +37,8 @@ typedef struct {
     int fd;
     uint32_t tamanio;
     uint32_t base_global;
+    sem_t sem_respuesta;
+    void* buffer_respuesta;
 } t_memory_stick;
 
 typedef struct {

@@ -450,89 +450,72 @@ int dessuspender_proceso(uint32_t pid) {
     }
  
     t_list* tabla = proc->contexto->tabla_segmentos;
-    t_list* segmentos_restaurados = list_create();
- 
+    t_list* restaurados = list_create();
+    bool falto_espacio = false;
+
     for (int i = 0; i < list_size(tabla); i++) {
         t_segmento* seg = list_get(tabla, i);
         char key[16];
         snprintf(key, sizeof(key), "%u", seg->id);
- 
+
         t_seg_swap_info* info = (t_seg_swap_info*) dictionary_get(swap_segs, key);
         if (info == NULL) continue;
- 
+
         t_hueco* hueco = seleccionar_hueco(info->tamanio);
         if (hueco == NULL) {
-            log_error(logger, "## Inicio rollback: PID %u, segmentos restaurados revertidos", pid);
-            
-            for (int j = 0; j < list_size(segmentos_restaurados); j++) {
-                t_segmento* seg_restaurado = list_get(segmentos_restaurados, j);
-                char key_rollback[16];
-                snprintf(key_rollback, sizeof(key_rollback), "%u", seg_restaurado->id);
-                t_seg_swap_info* info_rollback = (t_seg_swap_info*) dictionary_get(swap_segs, key_rollback);
-                
-                if (info_rollback != NULL) {
-                    void* buffer_rollback = malloc(info_rollback->tamanio);
-                    uint32_t bytes_restantes = info_rollback->tamanio;
-                    
-                    for (uint32_t b = 0; b < info_rollback->cant_bloques; b++) {
-                        void* bloque_buf = malloc(swap_info->tamanio_bloque);
-                        leer_bloque_swap(swap_info->fd, info_rollback->bloques[b], bloque_buf);
-                        
-                        uint32_t bytes_en_bloque = bytes_restantes > swap_info->tamanio_bloque
-                            ? swap_info->tamanio_bloque : bytes_restantes;
-                        memcpy((uint8_t*)buffer_rollback + b * swap_info->tamanio_bloque, bloque_buf, bytes_en_bloque);
-                        free(bloque_buf);
-                        bytes_restantes -= bytes_en_bloque;
-                    }
-                    
-                    escribir_en_sticks(seg_restaurado->base, info_rollback->tamanio, buffer_rollback);
-                    free(buffer_rollback);
-                }
-                
-                seg_restaurado->base = 0;
-                seg_restaurado->limite = 0;
-            }
-            
-            list_destroy(segmentos_restaurados);
-            pthread_mutex_unlock(&mutex_tabla_procesos);
-            return -1;
+            falto_espacio = true;
+            break;
         }
- 
+
         seg->base = hueco->base;
         seg->limite = info->tamanio;
         free(hueco);
- 
+
         void* buffer = malloc(info->tamanio);
         uint32_t bytes_restantes = info->tamanio;
- 
+
         for (uint32_t b = 0; b < info->cant_bloques; b++) {
             void* bloque_buf = malloc(swap_info->tamanio_bloque);
             leer_bloque_swap(swap_info->fd, info->bloques[b], bloque_buf);
- 
+
             uint32_t bytes_en_bloque = bytes_restantes > swap_info->tamanio_bloque
                 ? swap_info->tamanio_bloque : bytes_restantes;
             memcpy((uint8_t*)buffer + b * swap_info->tamanio_bloque, bloque_buf, bytes_en_bloque);
             free(bloque_buf);
             bytes_restantes -= bytes_en_bloque;
         }
- 
+
         escribir_en_sticks(seg->base, info->tamanio, buffer);
         free(buffer);
- 
+
+        list_add(restaurados, seg);
+    }
+
+    if (falto_espacio) {
+        log_error(logger, "## Inicio rollback: PID %u, segmentos restaurados revertidos", pid);
+
+        for (int j = 0; j < list_size(restaurados); j++) {
+            t_segmento* seg_restaurado = list_get(restaurados, j);
+            seg_restaurado->base = 0;
+            seg_restaurado->limite = 0;
+        }
+
+        list_destroy(restaurados);
+        pthread_mutex_unlock(&mutex_tabla_procesos);
+        return -1;
+    }
+
+    void liberar_swap_info_restaurado(void* value) {
+        t_seg_swap_info* info = (t_seg_swap_info*) value;
+        if (info == NULL) return;
         liberar_bloques_swap(info->bloques, info->cant_bloques);
         free(info->bloques);
         free(info);
-        
-        t_segmento* seg_restaurado = malloc(sizeof(t_segmento));
-        seg_restaurado->id = seg->id;
-        seg_restaurado->base = seg->base;
-        seg_restaurado->limite = seg->limite;
-        list_add(segmentos_restaurados, seg_restaurado);
     }
- 
-    list_destroy(segmentos_restaurados);
+
+    list_destroy(restaurados);
     dictionary_remove(tabla_procesos, pid_str);
-    dictionary_destroy(swap_segs);
+    dictionary_destroy_and_destroy_elements(swap_segs, liberar_swap_info_restaurado);
     pthread_mutex_unlock(&mutex_tabla_procesos);
 
     return 0;

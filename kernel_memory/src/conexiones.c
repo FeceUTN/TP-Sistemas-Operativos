@@ -319,6 +319,9 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
     stick->fd = cliente_fd;
     stick->tamanio = tamanio_stick;
     
+    sem_init(&stick->sem_respuesta, 0, 0);
+    stick->buffer_respuesta = NULL;
+    
     pthread_mutex_lock(&mutex_lista_sticks);
     
     uint32_t base_asignada = 0;
@@ -346,7 +349,16 @@ int manejoMStick(int cliente_fd, uint32_t tamanio_stick){
         }
 
         switch(paquete->codigo_operacion){
-            
+            case OPCPU_WRITE:
+                sem_post(&stick->sem_respuesta);
+                break;
+
+            case OPCPU_READ:
+                stick->buffer_respuesta = malloc(paquete->buffer->size);
+                memcpy(stick->buffer_respuesta, paquete->buffer->stream, paquete->buffer->size);
+                sem_post(&stick->sem_respuesta);
+                break;
+
             default:
                 log_warning(logger, "Operación desconocida desde Memory Stick: %d", paquete->codigo_operacion);
                 break;
