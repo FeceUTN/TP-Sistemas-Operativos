@@ -62,7 +62,7 @@ void enviar_instruccion_proceso(int cliente_fd, t_proceso* proceso, uint32_t pc)
 
         empaquetar(buffer, cliente_fd, OP_INSTRUCCION_OK);
 
-        log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", 
+        log_info(logger, "## PID: %u - Obtener instrucción: %u - Instrucción: %s", 
                  proceso->PID, pc, instruccion);
     }
 }
@@ -166,7 +166,7 @@ int lectura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_d
     uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
     if (dir_fisica == UINT32_MAX) return -1;
  
-    log_info(logger, "## PID: %u - Lectura - Dir. Fisica: %u - Tamanio: %zu", pid, dir_fisica, size);
+    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
  
     return leer_de_sticks(dir_fisica, size, buffer_destino);
 
@@ -179,7 +179,7 @@ int escritura(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer
     uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
     if (dir_fisica == UINT32_MAX) return -1;
  
-    log_info(logger, "## PID: %u - Escritura - Dir. Fisica: %u - Tamanio: %zu", pid, dir_fisica, size);
+    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u - Tamaño: %zu", pid, dir_fisica, size);
  
     return escribir_en_sticks(dir_fisica, size, buffer_origen);
 }

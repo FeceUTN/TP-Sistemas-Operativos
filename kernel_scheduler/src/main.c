@@ -151,6 +151,8 @@ void crear_primer_proceso(char* ruta){
 
     if(resultado != 1){
         log_error(logger, "Kernel Memory rechazo la inicializacion del proceso inicial (PID 0)");
+        log_pasaje_a_exit(pcb);
+        pcb->estado = EXIT;
         pthread_mutex_lock(&mutex_lista_procesos_global);
         list_remove_element(lista_procesos_global, pcb);
         pthread_mutex_unlock(&mutex_lista_procesos_global);

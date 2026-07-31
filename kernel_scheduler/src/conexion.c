@@ -233,7 +233,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                 switch(tipo){
 
                     case SYSCALL_INIT_PROC:{
-                        log_info(logger, "## (%d) - Solicito syscall: INIT_PROC", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: INIT_PROC", pcb->PID);
                         if(argc >= 2){
                             unsigned long prioridad = 0;
                             if(!parsear_numero(args[1], &prioridad)){
@@ -254,7 +254,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     }
 
                     case SYSCALL_SLEEP:{
-                        log_info(logger, "## (%d) - Solicito syscall: SLEEP", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: SLEEP", pcb->PID);
                         unsigned long tiempo = 0;
                         if(argc < 1 || !parsear_numero(args[0], &tiempo)){
                             log_error(logger, "SLEEP con tiempo invalido");
@@ -291,8 +291,9 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             pthread_mutex_unlock(&mutex_lista_ios);
                             log_error(logger, "## No hay modulo SLEEP conectado - Finalizando (%d)", pcb->PID);
                             remover_pcb_de_bloqueados(pcb->PID);
+                            log_pasaje_a_exit(pcb);
                             pcb->estado = EXIT;
-                            log_info(logger, "## (%d) finalizo su ejecucion con motivo de ERROR_IO", pcb->PID);
+                            log_info(logger, "## (%d) finalizó su ejecución con motivo de ERROR_IO", pcb->PID);
                             mandar_mensaje_liberar_memoria(pcb->PID);
                             pthread_mutex_lock(&mutex_lista_procesos_global);
                             list_remove_element(lista_procesos_global, pcb);
@@ -306,7 +307,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     case SYSCALL_STDIN:
                     case SYSCALL_STDOUT:{
                         bool es_stdin = (tipo == SYSCALL_STDIN);
-                        log_info(logger, "## (%d) - Solicito syscall: %s", pcb->PID,
+                        log_info(logger, "## (%d) - Solicitó syscall: %s", pcb->PID,
                                  es_stdin ? "STDIN" : "STDOUT");
 
                         unsigned long dir = 0, tam = 0;
@@ -361,8 +362,9 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             log_error(logger, "## No hay modulo %s conectado - Finalizando (%d)",
                                       es_stdin ? "STDIN" : "STDOUT", pcb->PID);
                             remover_pcb_de_bloqueados(pcb->PID);
+                            log_pasaje_a_exit(pcb);
                             pcb->estado = EXIT;
-                            log_info(logger, "## (%d) finalizo su ejecucion con motivo de ERROR_IO", pcb->PID);
+                            log_info(logger, "## (%d) finalizó su ejecución con motivo de ERROR_IO", pcb->PID);
                             mandar_mensaje_liberar_memoria(pcb->PID);
                             pthread_mutex_lock(&mutex_lista_procesos_global);
                             list_remove_element(lista_procesos_global, pcb);
@@ -374,7 +376,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     }
 
                     case SYSCALL_MUTEX_CREATE:{
-                        log_info(logger, "## (%d) - Solicito syscall: MUTEX_CREATE", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: MUTEX_CREATE", pcb->PID);
                         if(argc < 1){ mandar_proc_a_cpu(pcb, cpu); break; }
 
                         pthread_mutex_lock(&mutex_lista_recursos);
@@ -394,7 +396,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     }
 
                     case SYSCALL_MUTEX_LOCK:{
-                        log_info(logger, "## (%d) - Solicito syscall: MUTEX_LOCK", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: MUTEX_LOCK", pcb->PID);
                         if(argc < 1){ mandar_proc_a_cpu(pcb, cpu); break; }
 
                         pthread_mutex_lock(&mutex_lista_recursos);
@@ -432,7 +434,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     }
 
                     case SYSCALL_MUTEX_UNLOCK:{
-                        log_info(logger, "## (%d) - Solicito syscall: MUTEX_UNLOCK", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: MUTEX_UNLOCK", pcb->PID);
                         if(argc < 1){ mandar_proc_a_cpu(pcb, cpu); break; }
 
                         pthread_mutex_lock(&mutex_lista_recursos);
@@ -478,7 +480,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     }
 
                     case SYSCALL_MEM_ALLOC:{
-                        log_info(logger, "## (%d) - Solicito syscall: MEM_ALLOC", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: MEM_ALLOC", pcb->PID);
                         unsigned long id_seg = 0, tam = 0;
                         if(argc < 2 || !parsear_numero(args[0], &id_seg) || !parsear_numero(args[1], &tam)){
                             log_error(logger, "MEM_ALLOC con argumentos invalidos");
@@ -509,8 +511,9 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             mandar_proc_a_cpu(pcb, cpu);
                         }else{
                             log_error(logger, "## (%d) Out of Memory", pcb->PID);
+                            log_pasaje_a_exit(pcb);
                             pcb->estado = EXIT;
-                            log_info(logger, "## (%d) finalizo su ejecucion con motivo de OUT_OF_MEMORY", pcb->PID);
+                            log_info(logger, "## (%d) finalizó su ejecución con motivo de OUT_OF_MEMORY", pcb->PID);
                             mandar_mensaje_liberar_memoria(pcb->PID);
                             pthread_mutex_lock(&mutex_lista_procesos_global);
                             list_remove_element(lista_procesos_global, pcb);
@@ -522,7 +525,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                         break;
                     }
                     case SYSCALL_MEM_FREE:{
-                        log_info(logger, "## (%d) - Solicito syscall: MEM_FREE", pcb->PID);
+                        log_info(logger, "## (%d) - Solicitó syscall: MEM_FREE", pcb->PID);
                         unsigned long id_seg = 0;
                         if(argc < 1 || !parsear_numero(args[0], &id_seg)){
                             log_error(logger, "MEM_FREE con argumentos invalidos");
@@ -564,8 +567,9 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     break;
                 }
 
+                log_pasaje_a_exit(pcb);
                 pcb->estado = EXIT;
-                log_info(logger, "## (%d) finalizo su ejecucion con motivo de SUCCESS", pcb->PID);
+                log_info(logger, "## (%d) finalizó su ejecución con motivo de SUCCESS", pcb->PID);
 
                 mandar_mensaje_liberar_memoria(pcb->PID);
 
@@ -591,8 +595,9 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                 }
 
                 if(motivo_cpu == MOTIVO_SEG_FAULT){
+                    log_pasaje_a_exit(pcb);
                     pcb->estado = EXIT;
-                    log_info(logger, "## (%d) finalizo su ejecucion con motivo de SEG_FAULT", pcb->PID);
+                    log_info(logger, "## (%d) finalizó su ejecución con motivo de SEG_FAULT", pcb->PID);
                     mandar_mensaje_liberar_memoria(pcb->PID);
                     pthread_mutex_lock(&mutex_lista_procesos_global);
                     list_remove_element(lista_procesos_global, pcb);
@@ -621,7 +626,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     sem_post(&sem_desalojo_cpus);
                 }else{
                     if(motivo_real == INT_DESALOJO_PRIORIDAD){
-                        log_info(logger, "## (%d) - Desalojado por cola mas prioritaria", pcb->PID);
+                        log_info(logger, "## (%d) - Desalojado por cola más prioritaria", pcb->PID);
                     }else{
                         log_info(logger, "## (%d) - Desalojado por fin de quantum", pcb->PID);
                     }
@@ -787,7 +792,7 @@ void* escuchar_kernel_memory(void* arg){
                 break;
 
             case OPKM_FIN_COMPACTACION:
-                log_info(logger, "## Fin de compactacion");
+                log_info(logger, "## Fin de compactación");
                 reanudar_planificacion();
                 sem_post(&sem_fin_compactacion);
                 sem_post(&sem_eventos_memoria);
@@ -869,7 +874,9 @@ void disparar_bsod(){
 
     for (int i = 0; i < cantidad_procesos; i++) {
         t_pcb* pcb = list_get(lista_procesos_global, i);
-        log_info(logger, "## (%d) finalizo su ejecucion con motivo de BSOD", pcb->PID);
+        log_pasaje_a_exit(pcb);
+        pcb->estado = EXIT;
+        log_info(logger, "## (%d) finalizó su ejecución con motivo de BSOD", pcb->PID);
         liberar_pcb(pcb);
     }
 

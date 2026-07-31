@@ -127,7 +127,7 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
     list_add(proc->contexto->tabla_segmentos, seg);
     pthread_mutex_unlock(&mutex_tabla_procesos);
  
-    log_info(logger, "## PID: %u - Segmento Creado %u - Tamanio: %u", pid, seg_id, tamanio);
+    log_info(logger, "## PID: %u - Segmento Creado %u - Tamaño: %u", pid, seg_id, tamanio);
     return 0;
 }
  
