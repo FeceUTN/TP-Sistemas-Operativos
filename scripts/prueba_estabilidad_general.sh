@@ -11,10 +11,14 @@
 # leaks).
 #
 # Uso:
-#   bash scripts/prueba_estabilidad_general.sh [PATH_SCRIPT_INICIAL] [CANTIDAD_CPUS]
+#   bash scripts/prueba_estabilidad_general.sh [NOMBRE_SCRIPT_INICIAL] [CANTIDAD_CPUS]
+#
+# NOMBRE_SCRIPT_INICIAL es solo el nombre de archivo (ej. "PLANI_PRE_0.prc"),
+# relativo a plug-n-pray-pruebas/ (PATH_SCRIPTS) — no una ruta completa, porque
+# Kernel Memory ya antepone PATH_SCRIPTS a lo que le llega como path inicial.
 #
 # Ejemplo:
-#   bash scripts/prueba_estabilidad_general.sh /home/utnso/plug-n-pray-pruebas/PLANI_PRE_0.prc 3
+#   bash scripts/prueba_estabilidad_general.sh PLANI_PRE_0.prc 3
 #
 # Antes de correrlo, si el ayudante pide valores puntuales de config, editalos
 # a mano en kernel_memory/KMemory.config, kernel_scheduler/schedule.config,
@@ -27,9 +31,10 @@ trap cleanup SIGINT EXIT
 
 PORT_KMEMORY=9009
 PORT_KSCHEDULER=12507
+PRC_BASE="./plug-n-pray-pruebas"
 GEN_DIR="./scripts/generated"
 
-SCRIPT_INICIAL="${1:-/home/utnso/plug-n-pray-pruebas/PLANI_PRE_0.prc}"
+SCRIPT_INICIAL="${1:-PLANI_PRE_0.prc}"
 CANTIDAD_CPUS="${2:-1}"
 
 # Tamaños de los Memory Stick a levantar (uno por elemento), editable según lo
@@ -42,28 +47,26 @@ CPU_CONFIG="./cpu/Cpu.config"
 IO_CONFIG="./io/io.config"
 SWAP_CONFIG="./swap/swap.config"
 
-generar_config_memory_stick() {
-    local PUERTO=$1
-    local DELAY=$2
-    local OUT=$3
+# memory_stick/bin/memory_stick respeta la firma de la consigna
+# (./bin/memory_stick [Archivo Config] [Tamaño]) — todo lo demás (puerto,
+# delay, identificador para logs) va adentro del config de cada instancia.
+lanzar_memory_stick() {
+    local IDENTIFICADOR=$1
+    local PUERTO=$2
+    local TAMANIO=$3
+    local DELAY=$4
+    local CONFIG="$GEN_DIR/${IDENTIFICADOR}.config"
     mkdir -p "$GEN_DIR"
-    cat > "$OUT" <<EOF
+    cat > "$CONFIG" <<EOF
 LOG_LEVEL=INFO
 MEMORY_DELAY=$DELAY
 PUERTO_ESCUCHA=$PUERTO
 IP_KERNEL_MEMORY=127.0.1.1
 PUERTO_KERNEL_MEMORY=$PORT_KMEMORY
+IDENTIFICADOR=$IDENTIFICADOR
 EOF
-}
-
-lanzar_memory_stick() {
-    local PUERTO=$1
-    local TAMANIO=$2
-    local DELAY=$3
-    local CONFIG="$GEN_DIR/MemoryStick_${PUERTO}.config"
-    generar_config_memory_stick "$PUERTO" "$DELAY" "$CONFIG"
-    echo -e "${GREEN}>> Levantando Memory Stick de tamaño $TAMANIO (puerto $PUERTO)...${NC}"
-    ./memory_stick/bin/memory_stick "$CONFIG" "$TAMANIO" > "./memory_stick/memory_stick_${PUERTO}.log" 2>&1 &
+    echo -e "${GREEN}>> Levantando Memory Stick $IDENTIFICADOR de tamaño $TAMANIO (puerto $PUERTO)...${NC}"
+    ./memory_stick/bin/memory_stick "$CONFIG" "$TAMANIO" > "./memory_stick/memory_stick_${IDENTIFICADOR}.log" 2>&1 &
 }
 
 echo -e "${GREEN}=== PREPARANDO ENTORNO PARA PRUEBA ESTABILIDAD GENERAL ===${NC}"
@@ -75,14 +78,17 @@ compilar_todo
 
 # 1. Kernel Memory (con lo que ya esté en el .config; ajustalo a mano si el
 #    ayudante pide otros valores de SEGMENT_MAX_SIZE/ALLOCATION_STRATEGY/etc.)
+update_config "$KMEMORY_CONFIG" "PATH_SCRIPTS" "$PRC_BASE"
 ./kernel_memory/bin/kernel_memory "$KMEMORY_CONFIG" > ./kernel_memory/kernel_memory.log 2>&1 &
 wait_for_port "127.0.0.1" "$PORT_KMEMORY" "Kernel Memory"
 
 # 2. SWAP y Memory Sticks
 ./swap/bin/swap "$SWAP_CONFIG" > ./swap/swap.log 2>&1 &
+NUMERO_STICK=1
 PUERTO_STICK=9011
 for TAMANIO in "${MEMORY_STICKS_SIZES[@]}"; do
-    lanzar_memory_stick "$PUERTO_STICK" "$TAMANIO" 1500
+    lanzar_memory_stick "stick${NUMERO_STICK}" "$PUERTO_STICK" "$TAMANIO" 1500
+    NUMERO_STICK=$((NUMERO_STICK + 1))
     PUERTO_STICK=$((PUERTO_STICK + 1))
 done
 sleep 1

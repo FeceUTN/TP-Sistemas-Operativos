@@ -18,10 +18,6 @@ void* memoria_principal;
 uint32_t tamanio_memoria;
 long memory_delay_ms;
 
-// Genera un config para cada memory stick a partir del config base (memStick.config), con puerto y delay propios.
-// Retorna la ruta del config generado.
-char* generar_config(const char* ruta_config_base, const char* identificador, long delay_ms);
-
-void inicializar_recursos_ms(const char* ruta_config_propio, const char* identificador);
+void inicializar_recursos_ms(const char* ruta_config);
 
 #endif

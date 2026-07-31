@@ -41,19 +41,16 @@ typedef struct {
     int fd;
 } t_cpu_arg;
 
-void* atender_cpu(void* arg) {
-    t_cpu_arg* ctx = (t_cpu_arg*)arg;
-    int fd = ctx->fd;
-    free(ctx);
-
-    uint32_t cpu_id = 0;
-    recv(fd, &cpu_id, sizeof(uint32_t), MSG_WAITALL);
-    log_info(logger, "## CPU %u Conectada", cpu_id);
-
+// Loop de lectura/escritura sobre memoria_principal, compartido por las
+// conexiones directas de CPU (atender_cpu) y por la conexión que este mismo
+// Memory Stick abrió hacia Kernel Memory (atender_kernel_memory), ya que
+// Kernel Memory reutiliza esa misma conexión para pedir lecturas/escrituras
+// en nombre de la CPU (ver kernel_memory/src/operaciones.c).
+static void manejar_pedidos_memoria(int fd, const char* origen) {
     while (1) {
         t_paquete* paquete = recibir_paquete(fd);
         if (paquete == NULL) {
-            log_warning(logger, "CPU %u desconectada", cpu_id);
+            log_warning(logger, "%s desconectado", origen);
             break;
         }
 
@@ -113,6 +110,32 @@ void* atender_cpu(void* arg) {
     }
 
     close(fd);
+}
+
+void* atender_cpu(void* arg) {
+    t_cpu_arg* ctx = (t_cpu_arg*)arg;
+    int fd = ctx->fd;
+    free(ctx);
+
+    uint32_t cpu_id = 0;
+    recv(fd, &cpu_id, sizeof(uint32_t), MSG_WAITALL);
+    log_info(logger, "## CPU %u Conectada", cpu_id);
+
+    char origen[32];
+    snprintf(origen, sizeof(origen), "CPU %u", cpu_id);
+    manejar_pedidos_memoria(fd, origen);
+    return NULL;
+}
+
+// Atiende, en un hilo aparte, los pedidos de lectura/escritura que llegan por
+// la conexión que este Memory Stick abrió hacia Kernel Memory al arrancar
+// (conectar_kernel_memory). Sin este hilo, Kernel Memory manda OPCPU_READ/
+// OPCPU_WRITE por esa conexión y nadie los responde: la CPU queda esperando
+// una respuesta que nunca llega.
+void* atender_kernel_memory(void* arg) {
+    int fd = *(int*)arg;
+    free(arg);
+    manejar_pedidos_memoria(fd, "Kernel Memory");
     return NULL;
 }
 
