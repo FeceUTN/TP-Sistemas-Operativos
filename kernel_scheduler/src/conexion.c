@@ -661,8 +661,10 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                 }else{
                     if(motivo_real == INT_DESALOJO_PRIORIDAD){
                         log_info(logger, "## (%d) - Desalojado por cola más prioritaria", pcb->PID);
-                    }else{
+                    }else if(motivo_real == INT_FIN_QUANTUM){
                         log_info(logger, "## (%d) - Desalojado por fin de quantum", pcb->PID);
+                    }else{
+                        log_warning(logger, "## (%d) - OP_DESALOJO con motivo_interrupcion inesperado (%d)", pcb->PID, motivo_real);
                     }
                     encolar_en_ready(pcb, false);
                     liberar_cpu(cpu);
@@ -777,10 +779,6 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
                 if(hay_peticion){
                     t_pcb* pcb_stdin = buscar_pcb_global((int)pid_desbl);
                     if(pcb_stdin != NULL && pcb_stdin->estado == SUSP_BLOCKED){
-                        /* El proceso se suspendio mientras se esperaba que el
-                         * usuario tipeara: sus segmentos ya estan en SWAP y
-                         * escribir ahora perderia el dato. Se guarda una copia
-                         * propia y se difiere hasta la des-suspension. */
                         if(pcb_stdin->mem_op_buffer) free(pcb_stdin->mem_op_buffer);
                         pcb_stdin->mem_op_pendiente = true;
                         pcb_stdin->mem_op_sentido = MEM_OP_ESCRITURA;

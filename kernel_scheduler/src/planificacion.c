@@ -154,11 +154,6 @@ void* controlar_suspension(void* arg) {
         }
     }
 
-    /* Solo suspende si el proceso sigue en EL MISMO bloqueo que origino este
-     * timer. Sin la comparacion de block_seq, un timer de un bloqueo anterior
-     * ya terminado suspendia al proceso apenas se bloqueaba de nuevo, sin
-     * respetar SUSPENSION_TIMEOUT (por ejemplo, suspendia un SLEEP 8000 que
-     * nunca deberia suspenderse con un timeout de 10000). */
     if (pcb == NULL || pcb->estado != BLOCKED || pcb->block_seq != seq_esperada) {
         pthread_mutex_unlock(&mutex_lista_blocked);
         return NULL;
@@ -241,10 +236,6 @@ void evaluar_des_suspension(){
     list_destroy(candidatos);
 }
 
-/* Reintenta los MEM_ALLOC que quedaron esperando memoria. Se invoca ante cada
- * evento de memoria (MEM_FREE, fin de proceso, Memory Stick nuevo, fin de
- * compactacion), igual que la evaluacion de des-suspension.
- * Se recorren por prioridad y, a igual prioridad, por antiguedad. */
 void reintentar_allocs_pendientes(void){
     t_list* candidatos = list_create();
 
@@ -275,10 +266,6 @@ void reintentar_allocs_pendientes(void){
         int resultado = espera.resultado;
         sem_destroy(&espera.sem);
 
-        /* Sigue sin entrar: queda esperando el proximo evento de memoria.
-         * El 3 (excede la memoria total) tambien espera: se resuelve conectando
-         * un Memory Stick nuevo, que dispara OPKM_NUEVO_STICK -> sem_eventos_memoria
-         * -> este mismo reintento. */
         if(resultado == 2 || resultado == 3) continue;
 
         pthread_mutex_lock(&mutex_lista_espera_memoria);
@@ -287,16 +274,12 @@ void reintentar_allocs_pendientes(void){
         pcb->alloc_pendiente = false;
 
         if(resultado == 1){
-            /* Si ya no esta en BLOCK (por ejemplo si lo suspendieron mientras
-             * esperaba) no se lo toca: vuelve a READY por el camino de
-             * des-suspension. */
             if(remover_pcb_de_bloqueados(pcb->PID)){
                 pcb->estado = READY;
                 log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb->PID);
                 encolar_en_ready(pcb, false);
             }
         }else{
-            // Solo el 0 es definitivo (error real, ningun stick nuevo lo arregla).
             log_error(logger, "## (%d) Out of Memory", pcb->PID);
             remover_pcb_de_bloqueados(pcb->PID);
             pcb->estado = EXIT;
@@ -317,9 +300,6 @@ void* planificador_mediano(){
     while (1) {
         sem_wait(&sem_eventos_memoria);
 
-        /* Los allocs pendientes van primero: esos procesos ya estan residentes y
-         * ocupando memoria, y desbloquearlos es lo que los deja llegar a sus
-         * MEM_FREE, que es justamente lo que libera lugar para los suspendidos. */
         reintentar_allocs_pendientes();
 
         pthread_mutex_lock(&mutex_lista_susp_ready);
@@ -494,7 +474,11 @@ void* correr_quantum(void* arg){
                  args->cpu->ocupada &&
                  args->cpu->generacion == args->generacion &&
                  args->cpu->pcb_actual != NULL &&
-                 args->cpu->pcb_actual->PID == args->pid;
+                 args->cpu->pcb_actual->PID == args->pid &&
+                 args->cpu->motivo_interrupcion == INT_NINGUNA;
+    if (sigue) {
+        args->cpu->motivo_interrupcion = INT_FIN_QUANTUM;
+    }
     pthread_mutex_unlock(&mutex_lista_cpus);
 
     if(sigue){
@@ -525,7 +509,7 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
     t_pcb* desalojado = NULL;
     int peor_prioridad = mas_prioritario_en_ready->prioridad;
 
-    pthread_mutex_lock(&mutex_lista_cpus);  
+    pthread_mutex_lock(&mutex_lista_cpus);
     for (int i = 0; i < list_size(lista_cpus); i++){
         t_cpu* cpu = list_get(lista_cpus, i);
         if (cpu->conectada && cpu->ocupada && cpu->pcb_actual != NULL &&
@@ -536,6 +520,9 @@ bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante){
                 desalojado       = cpu->pcb_actual;
             }
         }
+    }
+    if (cpu_a_desalojar != NULL) {
+        cpu_a_desalojar->motivo_interrupcion = INT_DESALOJO_PRIORIDAD;
     }
     pthread_mutex_unlock(&mutex_lista_cpus);
 
@@ -675,9 +662,6 @@ void liberar_pcb(t_pcb* pcb){
     free(pcb);
 }
 
-/* block_seq debe ser el episodio de bloqueo por el cual se arma este timer.
- * Se pasa por parametro (y no se lee del PCB adentro del hilo) para capturarlo
- * en el momento del bloqueo, antes de que el proceso pueda desbloquearse. */
 void lanzar_timer_suspension(int pid, uint64_t block_seq){
     pthread_t hilo_timer;
     t_args_suspension* args = malloc(sizeof(t_args_suspension));

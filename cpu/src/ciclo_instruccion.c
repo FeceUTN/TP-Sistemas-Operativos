@@ -52,6 +52,7 @@ void ciclo_instruccion(cpu_state_t* cpu, t_log* logger) {
         if (!linea) {
             log_error(logger, "Ciclo: error en fetch, abortando ciclo para PID %u",
                       cpu->contexto.pid);
+            hay_interrupcion_pendiente(cpu, cpu->contexto.pid);
             /* Error de comunicación: desalojar el proceso */
             dispatch_enviar_desalojo(cpu->fd_dispatch, &cpu->contexto,
                                     MOTIVO_FIN_QUANTUM, logger);
@@ -79,11 +80,12 @@ void ciclo_instruccion(cpu_state_t* cpu, t_log* logger) {
                 break;
 
             case RESULTADO_SYSCALL:
-               
+
                 cpu->contexto.registros.pc++;
 
-                
+
                 cpu_guardar_contexto_interno(cpu, logger);
+                hay_interrupcion_pendiente(cpu, cpu->contexto.pid);
 
                 dispatch_enviar_syscall(cpu->fd_dispatch, &cpu->contexto,
                                        &cpu->ultima_syscall, logger);
@@ -93,6 +95,7 @@ void ciclo_instruccion(cpu_state_t* cpu, t_log* logger) {
             case RESULTADO_EXIT:
 
                 cpu_guardar_contexto_interno(cpu, logger);
+                hay_interrupcion_pendiente(cpu, cpu->contexto.pid);
 
                 dispatch_enviar_exit(cpu->fd_dispatch, &cpu->contexto, logger);
                 continuar = false;
@@ -100,6 +103,7 @@ void ciclo_instruccion(cpu_state_t* cpu, t_log* logger) {
 
             case RESULTADO_SEG_FAULT:
                 cpu_guardar_contexto_interno(cpu, logger);
+                hay_interrupcion_pendiente(cpu, cpu->contexto.pid);
 
                 dispatch_enviar_desalojo(cpu->fd_dispatch, &cpu->contexto,
                                         MOTIVO_SEG_FAULT, logger);
