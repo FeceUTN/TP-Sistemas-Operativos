@@ -22,6 +22,11 @@ typedef enum{
     EXIT
 }Estado;
 
+typedef enum{
+    MEM_OP_LECTURA = 0,
+    MEM_OP_ESCRITURA
+}t_sentido_mem_op;
+
 typedef struct{
     int PID;
     int prioridad;
@@ -34,6 +39,17 @@ typedef struct{
     bool alloc_pendiente;
     int  alloc_seg_id;
     int  alloc_tam;
+
+    /* Operacion de IO sobre memoria diferida por suspension: si el proceso
+     * se suspende mientras esta BLOCKED en STDIN/STDOUT, sus segmentos se
+     * mueven a SWAP y la operacion no puede ejecutarse hasta que se lo
+     * des-suspenda (ver evaluar_des_suspension). */
+    bool mem_op_pendiente;
+    t_sentido_mem_op mem_op_sentido;
+    uint32_t mem_op_direccion;
+    int mem_op_tamanio;
+    void* mem_op_buffer;   // ESCRITURA: copia propia de los datos a escribir
+    int mem_op_socket_io;  // LECTURA: socket del modulo IO al que avisar el resultado
 }t_pcb;
 
 typedef struct{

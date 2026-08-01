@@ -71,7 +71,12 @@ void manejar_stdin(int fd_scheduler, t_paquete* paquete) {
     if (fgets(line, (int)(size + 2), stdin) != NULL) {
         //Eliminar salto de línea
         size_t largo = strlen(line);
-        if (largo > 0 && line[largo - 1] == '\n') largo--;
+        if (largo > 0 && line[largo - 1] == '\n') {
+            largo--;
+        } else {
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF) {}
+        }
 
         //Copiar hasta 'size' bytes; el resto queda en '\0' (ya inicializado)
         uint32_t a_copiar = (largo < size) ? (uint32_t)largo : size;

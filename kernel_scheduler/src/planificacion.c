@@ -38,6 +38,12 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pcb->alloc_pendiente = false;
     pcb->alloc_seg_id = 0;
     pcb->alloc_tam = 0;
+    pcb->mem_op_pendiente = false;
+    pcb->mem_op_sentido = MEM_OP_LECTURA;
+    pcb->mem_op_direccion = 0;
+    pcb->mem_op_tamanio = 0;
+    pcb->mem_op_buffer = NULL;
+    pcb->mem_op_socket_io = -1;
 
     if(usa_cmn && (prioridad < 0 || prioridad >= nivel_cmn)){
         log_error(logger, "Se descarta la creacion: prioridad %d fuera del rango CMN (0..%d)",
@@ -52,6 +58,9 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
 
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", pcb->PID);
 
+    t_espera_kmem espera = { .resultado = 0 };
+    sem_init(&espera.sem, 0, 0);
+
     pthread_mutex_lock(&mutex_init_proc_km);
 
     uint32_t length_path = strlen(path_proceso) + 1;
@@ -60,11 +69,13 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     agregar_a_buffer(buffer, &pid_u32, sizeof(uint32_t));
     agregar_a_buffer(buffer, &length_path, sizeof(uint32_t));
     agregar_a_buffer(buffer, path_proceso, length_path);
+    queue_push(cola_espera_init_proc, &espera);
     empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
-
-    sem_wait(&sem_respuesta_init_proc);
-    int resultado = respuesta_init_proc;
     pthread_mutex_unlock(&mutex_init_proc_km);
+
+    sem_wait(&espera.sem);
+    int resultado = espera.resultado;
+    sem_destroy(&espera.sem);
 
     if(resultado != 1){
         log_error(logger, "Kernel Memory rechazo la creacion del proceso %d", pcb->PID);
@@ -213,6 +224,17 @@ void evaluar_des_suspension(){
             pcb->estado = READY;
             log_info(logger, "## (%d) Pasa del estado SUSP. READY al estado READY", pcb->PID);
 
+            if(pcb->mem_op_pendiente){
+                if(pcb->mem_op_sentido == MEM_OP_ESCRITURA){
+                    solicitar_escritura_memoria(pcb->PID, pcb->mem_op_direccion, pcb->mem_op_tamanio, pcb->mem_op_buffer);
+                    free(pcb->mem_op_buffer);
+                    pcb->mem_op_buffer = NULL;
+                }else{
+                    solicitar_lectura_memoria(pcb->PID, pcb->mem_op_direccion, pcb->mem_op_tamanio, OPKM_LECTURA_STDOUT);
+                }
+                pcb->mem_op_pendiente = false;
+            }
+
             encolar_en_ready(pcb, false);
         }
     }
@@ -241,11 +263,17 @@ void reintentar_allocs_pendientes(void){
         t_pcb* pcb = list_get(candidatos, i);
         if(!pcb->alloc_pendiente) continue;
 
+        t_espera_kmem espera = { .resultado = 0 };
+        sem_init(&espera.sem, 0, 0);
+
         pthread_mutex_lock(&mutex_mem_alloc_km);
+        queue_push(cola_espera_alloc, &espera);
         solicitar_creacion_segmento((uint32_t)pcb->PID, pcb->alloc_seg_id, pcb->alloc_tam);
-        sem_wait(&sem_respuesta_alloc);
-        int resultado = respuesta_alloc;
         pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+        sem_wait(&espera.sem);
+        int resultado = espera.resultado;
+        sem_destroy(&espera.sem);
 
         /* Sigue sin entrar: queda esperando el proximo evento de memoria.
          * El 3 (excede la memoria total) tambien espera: se resuelve conectando
@@ -643,6 +671,7 @@ void liberar_pcb(t_pcb* pcb){
     if(pcb == NULL) return;
     if(pcb->path) free(pcb->path);
     if(pcb->mutex_esperado) free(pcb->mutex_esperado);
+    if(pcb->mem_op_buffer) free(pcb->mem_op_buffer);
     free(pcb);
 }
 

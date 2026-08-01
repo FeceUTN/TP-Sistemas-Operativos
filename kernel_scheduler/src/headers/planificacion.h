@@ -33,8 +33,6 @@ extern char* algoritmo_planificacion;
 
 //variables de comunicación
 extern int respuesta_espacio_global;
-extern int respuesta_alloc;
-extern int respuesta_init_proc;
 
 extern pthread_mutex_t mutex_lista_blocked;
 extern pthread_mutex_t mutex_lista_susp_block;
@@ -58,12 +56,10 @@ extern bool planificacion_pausada;
 extern sem_t sem_eventos_memoria;
 extern sem_t sem_procesos_en_ready;
 extern sem_t sem_respuesta_espacio;
-extern sem_t sem_respuesta_alloc;
 extern sem_t sem_procesos_en_new;
 extern sem_t cpus_libres;
 extern sem_t sem_desalojo_cpus;
 extern sem_t sem_fin_compactacion;
-extern sem_t sem_respuesta_init_proc;
 
 void gestionar_creacion_proceso(char* path_proceso, int prioridad);
 void* planificador_largo();

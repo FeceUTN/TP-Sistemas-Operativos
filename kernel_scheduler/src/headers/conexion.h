@@ -4,11 +4,23 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <stdbool.h>
+#include <semaphore.h>
 #include <utils/headers/conexiones.h>
 #include "headers/planificacion.h"
 #include <utils/headers/serializacion.h>
 #include <utils/headers/cod_ops.h>
 #include <utils/headers/estructuras.h>
+
+/* Ticket de espera para una respuesta de Kernel Memory (ALLOC/FREE/INIT_PROC).
+ * Kernel Memory procesa las peticiones de este scheduler en un unico hilo
+ * worker FIFO, asi que el orden de llegada de las respuestas respeta el
+ * orden de envio de las peticiones del mismo tipo. Encolando un ticket por
+ * pedido evitamos que un solo mutex global bloquee a las demas CPUs
+ * mientras se espera la respuesta de una de ellas (ej. una compactacion). */
+typedef struct {
+    sem_t sem;
+    int resultado;
+} t_espera_kmem;
 
 extern t_config* config;
 extern t_log* logger;
@@ -18,7 +30,8 @@ extern t_queue* cola_ready;
 extern t_queue** colas_multinivel;
 extern t_list* lista_recursos;
 extern int respuesta_espacio_global;
-extern int respuesta_alloc;
+extern t_queue* cola_espera_alloc;
+extern t_queue* cola_espera_init_proc;
 extern t_list* lista_procesos_global;
 extern int server_fd;
 extern long puerto_escucha;

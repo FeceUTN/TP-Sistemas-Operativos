@@ -134,6 +134,12 @@ void crear_primer_proceso(char* ruta){
     pcb->alloc_pendiente=false;
     pcb->alloc_seg_id=0;
     pcb->alloc_tam=0;
+    pcb->mem_op_pendiente=false;
+    pcb->mem_op_sentido=MEM_OP_LECTURA;
+    pcb->mem_op_direccion=0;
+    pcb->mem_op_tamanio=0;
+    pcb->mem_op_buffer=NULL;
+    pcb->mem_op_socket_io=-1;
 
     pthread_mutex_lock(&mutex_lista_procesos_global);
     list_add(lista_procesos_global,pcb);
@@ -141,6 +147,9 @@ void crear_primer_proceso(char* ruta){
 
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", pcb->PID);
     
+    t_espera_kmem espera = { .resultado = 0 };
+    sem_init(&espera.sem, 0, 0);
+
     pthread_mutex_lock(&mutex_init_proc_km);
     t_buffer* buffer = crear_buffer(sizeof(uint32_t) + sizeof(uint32_t) + strlen(ruta) + 1);
     uint32_t pid_cero = 0;
@@ -148,11 +157,13 @@ void crear_primer_proceso(char* ruta){
     agregar_a_buffer(buffer, &pid_cero, sizeof(uint32_t));
     agregar_a_buffer(buffer, &length_path, sizeof(uint32_t));
     agregar_a_buffer(buffer, pcb->path, length_path);
+    queue_push(cola_espera_init_proc, &espera);
     empaquetar(buffer, socket_conexion, OPKM_INIT_PROC);
-
-    sem_wait(&sem_respuesta_init_proc);
-    int resultado = respuesta_init_proc;
     pthread_mutex_unlock(&mutex_init_proc_km);
+
+    sem_wait(&espera.sem);
+    int resultado = espera.resultado;
+    sem_destroy(&espera.sem);
 
     if(resultado != 1){
         log_error(logger, "Kernel Memory rechazo la inicializacion del proceso inicial (PID 0)");
@@ -195,12 +206,13 @@ void inicializar_semaforos(){
     sem_init(&sem_eventos_memoria, 0, 0);
     sem_init(&sem_procesos_en_ready, 0, 0);
     sem_init(&sem_respuesta_espacio, 0, 0);
-    sem_init(&sem_respuesta_alloc, 0, 0);
     sem_init(&sem_procesos_en_new, 0, 0);
     sem_init(&cpus_libres, 0, 0);
     sem_init(&sem_desalojo_cpus,0,0);
     sem_init(&sem_fin_compactacion,0,0);
-    sem_init(&sem_respuesta_init_proc, 0, 0);
+
+    cola_espera_alloc = queue_create();
+    cola_espera_init_proc = queue_create();
 
     log_info(logger, "Sincronizacion (Mutex y Semaforos) inicializada correctamente.");
 }
@@ -315,10 +327,11 @@ void liberar_recursos_scheduler(void) {
     sem_destroy(&sem_eventos_memoria);
     sem_destroy(&sem_procesos_en_ready);
     sem_destroy(&sem_respuesta_espacio);
-    sem_destroy(&sem_respuesta_alloc);
     sem_destroy(&sem_procesos_en_new);
     sem_destroy(&cpus_libres);
     sem_destroy(&sem_desalojo_cpus);
     sem_destroy(&sem_fin_compactacion);
-    sem_destroy(&sem_respuesta_init_proc);
+
+    if (cola_espera_alloc) { queue_destroy(cola_espera_alloc); cola_espera_alloc = NULL; }
+    if (cola_espera_init_proc) { queue_destroy(cola_espera_init_proc); cola_espera_init_proc = NULL; }
 }

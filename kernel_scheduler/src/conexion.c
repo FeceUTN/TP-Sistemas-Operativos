@@ -423,6 +423,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             pcb->block_seq++;   // invalida timers de bloqueos anteriores
                             list_add(lista_blocked, pcb);
                             pthread_mutex_unlock(&mutex_lista_blocked);
+                            lanzar_timer_suspension(pcb->PID, pcb->block_seq);
 
                             liberar_cpu(cpu);
                         }else{
@@ -465,15 +466,24 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                         pthread_mutex_unlock(&mutex_lista_recursos);
 
                         if(pcb_desb != NULL){
-                            remover_pcb_de_bloqueados(pcb_desb->PID);
-                            pcb_desb->estado = READY;
-                            if(pcb_desb->mutex_esperado){
-                                free(pcb_desb->mutex_esperado);
-                                pcb_desb->mutex_esperado = NULL;
-                            }
-                            log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb_desb->PID);
+                            bool estaba_suspendido = (pcb_desb->estado == SUSP_BLOCKED);
+                            remover_pcb_de_bloqueados(pcb_desb->PID);   // ya busca en lista_blocked Y en lista_susp_block, sirve tal cual
+                            if(pcb_desb->mutex_esperado){ free(pcb_desb->mutex_esperado); pcb_desb->mutex_esperado = NULL; }
                             log_info(logger, "## (%d) Toma el Mutex %s", pcb_desb->PID, args[0]);
-                            encolar_en_ready(pcb_desb, false);
+
+                            if(estaba_suspendido){
+                                pcb_desb->estado = SUSP_READY;
+                                pcb_desb->momento_suspension = time(NULL);
+                                log_info(logger, "## (%d) Pasa del estado SUSP. BLOCK al estado SUSP. READY", pcb_desb->PID);
+                                pthread_mutex_lock(&mutex_lista_susp_ready);
+                                list_add(lista_susp_ready, pcb_desb);
+                                pthread_mutex_unlock(&mutex_lista_susp_ready);
+                                sem_post(&sem_eventos_memoria);
+                            }else{
+                                pcb_desb->estado = READY;
+                                log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb_desb->PID);
+                                encolar_en_ready(pcb_desb, false);
+                            }
                         }
 
                         mandar_proc_a_cpu(pcb, cpu);
@@ -488,11 +498,17 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             mandar_proc_a_cpu(pcb, cpu);
                             break;
                         }
+                        t_espera_kmem espera_alloc = { .resultado = 0 };
+                        sem_init(&espera_alloc.sem, 0, 0);
+
                         pthread_mutex_lock(&mutex_mem_alloc_km);
+                        queue_push(cola_espera_alloc, &espera_alloc);
                         solicitar_creacion_segmento((uint32_t)pcb->PID, (int)id_seg, (int)tam);
-                        sem_wait(&sem_respuesta_alloc);
-                        int resultado = respuesta_alloc;
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+                        sem_wait(&espera_alloc.sem);
+                        int resultado = espera_alloc.resultado;
+                        sem_destroy(&espera_alloc.sem);
 
                         if(resultado == 1){
                             mandar_proc_a_cpu(pcb, cpu);
@@ -549,10 +565,16 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             break;
                         }
 
+                        t_espera_kmem espera_free = { .resultado = 0 };
+                        sem_init(&espera_free.sem, 0, 0);
+
                         pthread_mutex_lock(&mutex_mem_alloc_km);
+                        queue_push(cola_espera_alloc, &espera_free);
                         solicitar_eliminacion_segmento((uint32_t)pcb->PID, (int)id_seg);
-                        sem_wait(&sem_respuesta_alloc);
                         pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+                        sem_wait(&espera_free.sem);
+                        sem_destroy(&espera_free.sem);
 
                         sem_post(&sem_eventos_memoria);
                         mandar_proc_a_cpu(pcb, cpu);
@@ -753,7 +775,23 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
                 pthread_mutex_unlock(&mutex_lista_ios);
 
                 if(hay_peticion){
-                    solicitar_escritura_memoria(pid_desbl, dir, (int)tamanio, buffer_teclado);
+                    t_pcb* pcb_stdin = buscar_pcb_global((int)pid_desbl);
+                    if(pcb_stdin != NULL && pcb_stdin->estado == SUSP_BLOCKED){
+                        /* El proceso se suspendio mientras se esperaba que el
+                         * usuario tipeara: sus segmentos ya estan en SWAP y
+                         * escribir ahora perderia el dato. Se guarda una copia
+                         * propia y se difiere hasta la des-suspension. */
+                        if(pcb_stdin->mem_op_buffer) free(pcb_stdin->mem_op_buffer);
+                        pcb_stdin->mem_op_pendiente = true;
+                        pcb_stdin->mem_op_sentido = MEM_OP_ESCRITURA;
+                        pcb_stdin->mem_op_direccion = dir;
+                        pcb_stdin->mem_op_tamanio = (int)tamanio;
+                        pcb_stdin->mem_op_buffer = malloc(tamanio);
+                        memcpy(pcb_stdin->mem_op_buffer, buffer_teclado, tamanio);
+                        finalizar_operacion_io_y_ready(pid_desbl);
+                    }else{
+                        solicitar_escritura_memoria(pid_desbl, dir, (int)tamanio, buffer_teclado);
+                    }
                 }else{
                     log_error(logger, "## Fin de STDIN para PID %u sin peticion activa", pid_desbl);
                     finalizar_operacion_io_y_ready(pid_desbl);
@@ -826,15 +864,39 @@ void* escuchar_kernel_memory(void* arg){
                 sem_post(&sem_respuesta_espacio);
                 break;
 
-            case OPKM_RESPUESTA_ALLOC:
-                leer_de_buffer(paquete->buffer, &respuesta_alloc, sizeof(int));
-                sem_post(&sem_respuesta_alloc);
-                break;
+            case OPKM_RESPUESTA_ALLOC: {
+                int resultado;
+                leer_de_buffer(paquete->buffer, &resultado, sizeof(int));
 
-            case OPKM_RESPUESTA_INIT:
-                leer_de_buffer(paquete->buffer, &respuesta_init_proc, sizeof(int));
-                sem_post(&sem_respuesta_init_proc);
+                pthread_mutex_lock(&mutex_mem_alloc_km);
+                t_espera_kmem* espera = queue_is_empty(cola_espera_alloc) ? NULL : queue_pop(cola_espera_alloc);
+                pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+                if(espera != NULL){
+                    espera->resultado = resultado;
+                    sem_post(&espera->sem);
+                }else{
+                    log_error(logger, "## Respuesta de ALLOC/FREE sin peticion pendiente");
+                }
                 break;
+            }
+
+            case OPKM_RESPUESTA_INIT: {
+                int resultado;
+                leer_de_buffer(paquete->buffer, &resultado, sizeof(int));
+
+                pthread_mutex_lock(&mutex_init_proc_km);
+                t_espera_kmem* espera = queue_is_empty(cola_espera_init_proc) ? NULL : queue_pop(cola_espera_init_proc);
+                pthread_mutex_unlock(&mutex_init_proc_km);
+
+                if(espera != NULL){
+                    espera->resultado = resultado;
+                    sem_post(&espera->sem);
+                }else{
+                    log_error(logger, "## Respuesta de INIT_PROC sin peticion pendiente");
+                }
+                break;
+            }
 
             case OPKM_RESPUESTA_LECTURA_STDOUT:{
                 uint32_t pid;
@@ -846,13 +908,27 @@ void* escuchar_kernel_memory(void* arg){
                 leer_de_buffer(paquete->buffer, datos_leidos, tamanio);
 
                 t_io* modulo_io = buscar_io_activa_por_pid(pid);
-                if(modulo_io != NULL){
+                int socket_destino = (modulo_io != NULL) ? modulo_io->socket : -1;
+
+                if(socket_destino < 0){
+                    /* No hay ningun dispositivo con esta peticion activa: puede
+                     * ser una lectura que se disparo recien al des-suspender el
+                     * proceso (ver evaluar_des_suspension), cuyo socket de
+                     * destino quedo guardado en el PCB. */
+                    t_pcb* pcb_lectura = buscar_pcb_global((int)pid);
+                    if(pcb_lectura != NULL && pcb_lectura->mem_op_socket_io >= 0){
+                        socket_destino = pcb_lectura->mem_op_socket_io;
+                        pcb_lectura->mem_op_socket_io = -1;
+                    }
+                }
+
+                if(socket_destino >= 0){
                     uint32_t tam_u32 = (uint32_t) tamanio;
                     t_buffer* buffer_io = crear_buffer(sizeof(uint32_t)*2 + tamanio);
                     agregar_a_buffer(buffer_io, &pid, sizeof(uint32_t));
                     agregar_a_buffer(buffer_io, &tam_u32, sizeof(uint32_t));
                     agregar_a_buffer(buffer_io, datos_leidos, tamanio);
-                    empaquetar(buffer_io, modulo_io->socket, OP_IO_STDOUT);
+                    empaquetar(buffer_io, socket_destino, OP_IO_STDOUT);
                 }else{
                     log_error(logger, "## Lectura de STDOUT para PID %u sin IO activa", pid);
                 }
@@ -1050,8 +1126,24 @@ void desencolar_siguiente_peticion(t_io* io_actual){
                 enviar_pid_y_parametro(io_actual->socket, OP_IO_STDIN, sig_peticion->pcb->PID, (uint32_t)sig_peticion->tamanio);
 
             }else if(sig_peticion->tipo == PETICION_IO_STDOUT){
-                io_actual->peticion_actual = sig_peticion;
-                solicitar_lectura_memoria(sig_peticion->pcb->PID, sig_peticion->direccion_logica, sig_peticion->tamanio, OPKM_LECTURA_STDOUT);
+                t_pcb* pcb_stdout = sig_peticion->pcb;
+                if(pcb_stdout->estado == SUSP_BLOCKED){
+                    /* El proceso se suspendio mientras esperaba en la cola del
+                     * dispositivo: sus segmentos ya estan en SWAP. Se difiere
+                     * la lectura y se libera el dispositivo para atender a
+                     * otros procesos en vez de dejarlo bloqueado indefinidamente. */
+                    pcb_stdout->mem_op_pendiente = true;
+                    pcb_stdout->mem_op_sentido = MEM_OP_LECTURA;
+                    pcb_stdout->mem_op_direccion = sig_peticion->direccion_logica;
+                    pcb_stdout->mem_op_tamanio = sig_peticion->tamanio;
+                    pcb_stdout->mem_op_socket_io = io_actual->socket;
+                    free(sig_peticion);
+                    finalizar_operacion_io_y_ready(pcb_stdout->PID);
+                    desencolar_siguiente_peticion(io_actual);
+                }else{
+                    io_actual->peticion_actual = sig_peticion;
+                    solicitar_lectura_memoria(sig_peticion->pcb->PID, sig_peticion->direccion_logica, sig_peticion->tamanio, OPKM_LECTURA_STDOUT);
+                }
             }
         }else{
             io_actual->ocupada = false;
