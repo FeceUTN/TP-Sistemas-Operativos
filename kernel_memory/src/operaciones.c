@@ -169,6 +169,48 @@ int escritura(uint32_t pid, uint32_t direccion_fisica, size_t size, void* buffer
     return escribir_en_sticks(direccion_fisica, size, buffer_origen);
 }
 
+uint32_t traducir_direccion_logica(t_proceso* proc, uint32_t dir_logica, uint32_t tamanio) {
+    if (proc == NULL || proc->contexto == NULL) return UINT32_MAX;
+
+    uint32_t offset = 0;
+    for (int i = 0; i < list_size(proc->contexto->tabla_segmentos); i++) {
+        t_segmento* seg = list_get(proc->contexto->tabla_segmentos, i);
+        if (dir_logica >= offset && dir_logica < offset + seg->limite) {
+            uint32_t offset_en_seg = dir_logica - offset;
+            if (offset_en_seg + tamanio > seg->limite) return UINT32_MAX;
+            return seg->base + offset_en_seg;
+        }
+        offset += seg->limite;
+    }
+    return UINT32_MAX;
+}
+
+int escritura_logica(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_origen) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+
+    uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
+    if (dir_fisica == UINT32_MAX) {
+        log_error(logger, "## PID: %u - No se pudo traducir direccion logica %u para escritura", pid, direccion_logica);
+        return -1;
+    }
+
+    return escritura(pid, dir_fisica, size, buffer_origen);
+}
+
+int lectura_logica(uint32_t pid, uint32_t direccion_logica, size_t size, void* buffer_destino) {
+    t_proceso* proc = obtener_proceso(pid);
+    if (proc == NULL) return -1;
+
+    uint32_t dir_fisica = traducir_direccion_logica(proc, direccion_logica, (uint32_t)size);
+    if (dir_fisica == UINT32_MAX) {
+        log_error(logger, "## PID: %u - No se pudo traducir direccion logica %u para lectura", pid, direccion_logica);
+        return -1;
+    }
+
+    return lectura(pid, dir_fisica, size, buffer_destino);
+}
+
 static t_memory_stick* stick_para_dir(uint32_t dir, uint32_t* offset_local) {
     t_memory_stick* encontrado = NULL;
 

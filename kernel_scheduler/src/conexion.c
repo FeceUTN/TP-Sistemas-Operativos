@@ -272,16 +272,19 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                         pthread_mutex_lock(&mutex_lista_ios);
                         t_io* modulo_io = buscar_struct_io("SLEEP");
                         if(modulo_io != NULL){
+                            t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
+                            peticion->pcb = pcb;
+                            peticion->tipo = PETICION_IO_GENERICA;
+                            peticion->unidades_de_trabajo = (int)tiempo;
+                            peticion->direccion_logica = 0;
+                            peticion->tamanio = 0;
+                            peticion->block_seq_pedido = seq_bloqueo;
+
                             if(modulo_io->ocupada){
-                                t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
-                                peticion->pcb = pcb;
-                                peticion->tipo = PETICION_IO_GENERICA;
-                                peticion->unidades_de_trabajo = (int)tiempo;
-                                peticion->direccion_logica = 0;
-                                peticion->tamanio = 0;
                                 queue_push(modulo_io->cola_peticiones, peticion);
                             }else{
                                 modulo_io->ocupada = true;
+                                modulo_io->peticion_actual = peticion;
                                 enviar_pid_y_parametro(modulo_io->socket, OP_IO_SLEEP, (uint32_t)pcb->PID, (uint32_t)tiempo);
                             }
                             pthread_mutex_unlock(&mutex_lista_ios);
@@ -339,6 +342,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             peticion->direccion_logica = (uint32_t)dir;
                             peticion->tamanio = (int)tam;
                             peticion->unidades_de_trabajo = 0;
+                            peticion->block_seq_pedido = seq_bloqueo;
 
                             if(modulo_io->ocupada){
                                 queue_push(modulo_io->cola_peticiones, peticion);
@@ -420,10 +424,10 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             pthread_mutex_unlock(&mutex_lista_recursos);
 
                             pthread_mutex_lock(&mutex_lista_blocked);
-                            pcb->block_seq++;   // invalida timers de bloqueos anteriores
+                            uint64_t seq_bloqueo_mutex = ++pcb->block_seq;   // invalida timers de bloqueos anteriores
                             list_add(lista_blocked, pcb);
                             pthread_mutex_unlock(&mutex_lista_blocked);
-                            lanzar_timer_suspension(pcb->PID, pcb->block_seq);
+                            lanzar_timer_suspension(pcb->PID, seq_bloqueo_mutex);
 
                             liberar_cpu(cpu);
                         }else{
@@ -520,7 +524,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
 
                             pcb->estado = BLOCKED;
                             pthread_mutex_lock(&mutex_lista_blocked);
-                            pcb->block_seq++;
+                            uint64_t seq_bloqueo = ++pcb->block_seq;
                             list_add(lista_blocked, pcb);
                             pthread_mutex_unlock(&mutex_lista_blocked);
 
@@ -538,14 +542,15 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             pthread_mutex_lock(&mutex_lista_espera_memoria);
                             list_add(lista_espera_memoria, pcb);
                             pthread_mutex_unlock(&mutex_lista_espera_memoria);
+                            lanzar_timer_suspension(pcb->PID, seq_bloqueo);
 
                             liberar_cpu(cpu);
 
                         }else{
-                            log_error(logger, "## (%d) Out of Memory", pcb->PID);
+                            log_error(logger, "## (%d) Kernel Memory rechazo la creacion del segmento (pedido invalido)", pcb->PID);
                             log_pasaje_a_exit(pcb);
                             pcb->estado = EXIT;
-                            log_info(logger, "## (%d) finalizó su ejecución con motivo de OUT_OF_MEMORY", pcb->PID);
+                            log_info(logger, "## (%d) finalizó su ejecución con motivo de ERROR_MEMORIA", pcb->PID);
                             mandar_mensaje_liberar_memoria(pcb->PID);
                             pthread_mutex_lock(&mutex_lista_procesos_global);
                             list_remove_element(lista_procesos_global, pcb);
@@ -746,12 +751,14 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
 
                 pthread_mutex_lock(&mutex_lista_ios);
                 t_io* io_actual = buscar_io_por_socket(socket_cliente);
+                uint64_t seq_pedido = 0;
                 if(io_actual != NULL && io_actual->peticion_actual != NULL){
+                    seq_pedido = io_actual->peticion_actual->block_seq_pedido;
                     free(io_actual->peticion_actual);
                     io_actual->peticion_actual = NULL;
                 }
                 pthread_mutex_unlock(&mutex_lista_ios);
-                finalizar_operacion_io_y_ready(pid_desbl);
+                finalizar_operacion_io_y_ready(pid_desbl, seq_pedido);
                 desencolar_siguiente_peticion(io_actual);
                 break;
             }
@@ -768,8 +775,10 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
                 t_io* io_actual = buscar_io_por_socket(socket_cliente);
                 uint32_t dir = 0;
                 bool hay_peticion = false;
+                uint64_t seq_pedido = 0;
                 if(io_actual != NULL && io_actual->peticion_actual != NULL){
                     dir = io_actual->peticion_actual->direccion_logica;
+                    seq_pedido = io_actual->peticion_actual->block_seq_pedido;
                     hay_peticion = true;
                     free(io_actual->peticion_actual);
                     io_actual->peticion_actual = NULL;
@@ -786,13 +795,14 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
                         pcb_stdin->mem_op_tamanio = (int)tamanio;
                         pcb_stdin->mem_op_buffer = malloc(tamanio);
                         memcpy(pcb_stdin->mem_op_buffer, buffer_teclado, tamanio);
-                        finalizar_operacion_io_y_ready(pid_desbl);
-                    }else{
+                        finalizar_operacion_io_y_ready(pid_desbl, seq_pedido);
+                    }else if(pcb_stdin != NULL){
+                        pcb_stdin->block_seq_op_mem = seq_pedido;
                         solicitar_escritura_memoria(pid_desbl, dir, (int)tamanio, buffer_teclado);
                     }
                 }else{
                     log_error(logger, "## Fin de STDIN para PID %u sin peticion activa", pid_desbl);
-                    finalizar_operacion_io_y_ready(pid_desbl);
+                    finalizar_operacion_io_y_ready(pid_desbl, seq_pedido);
                 }
 
                 free(buffer_teclado);
@@ -937,7 +947,10 @@ void* escuchar_kernel_memory(void* arg){
             case OPKM_RESPUESTA_WRITE_OK:{
                 uint32_t pid;
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
-                finalizar_operacion_io_y_ready(pid);
+                t_pcb* pcb_write_ok = buscar_pcb_global((int)pid);
+                if(pcb_write_ok != NULL){
+                    finalizar_operacion_io_y_ready(pid, pcb_write_ok->block_seq_op_mem);
+                }
                 break;
             }
 
@@ -969,6 +982,31 @@ void disparar_bsod(){
     list_destroy(lista_procesos_global);
     lista_procesos_global = NULL;
     pthread_mutex_unlock(&mutex_lista_procesos_global);
+
+    if(lista_espera_memoria) list_clean(lista_espera_memoria);
+    pthread_mutex_unlock(&mutex_lista_espera_memoria);
+
+    pthread_mutex_lock(&mutex_lista_blocked);
+    if(lista_blocked) list_clean(lista_blocked);
+    pthread_mutex_unlock(&mutex_lista_blocked);
+
+    pthread_mutex_lock(&mutex_lista_susp_block);
+    if(lista_susp_block) list_clean(lista_susp_block);
+    pthread_mutex_unlock(&mutex_lista_susp_block);
+
+    pthread_mutex_lock(&mutex_lista_susp_ready);
+    if(lista_susp_ready) list_clean(lista_susp_ready);
+    pthread_mutex_unlock(&mutex_lista_susp_ready);
+
+    pthread_mutex_lock(&mutex_cola_ready);
+    if(usa_cmn){
+        for(int i = 0; i < nivel_cmn; i++){
+            if(colas_multinivel[i]) list_clean(colas_multinivel[i]->elements);
+        }
+    }else if(cola_ready){
+        list_clean(cola_ready->elements);
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
 
     pthread_mutex_lock(&mutex_lista_cpus);
     for(int i = 0; i < list_size(lista_cpus); i++){
@@ -1116,8 +1154,8 @@ void desencolar_siguiente_peticion(t_io* io_actual){
             t_peticion_io* sig_peticion = queue_pop(io_actual->cola_peticiones);
 
             if(sig_peticion->tipo == PETICION_IO_GENERICA){
+                io_actual->peticion_actual = sig_peticion;
                 enviar_pid_y_parametro(io_actual->socket, OP_IO_SLEEP, sig_peticion->pcb->PID, (uint32_t)sig_peticion->unidades_de_trabajo);
-                free(sig_peticion);
 
             }else if(sig_peticion->tipo == PETICION_IO_STDIN){
                 io_actual->peticion_actual = sig_peticion;
@@ -1126,17 +1164,13 @@ void desencolar_siguiente_peticion(t_io* io_actual){
             }else if(sig_peticion->tipo == PETICION_IO_STDOUT){
                 t_pcb* pcb_stdout = sig_peticion->pcb;
                 if(pcb_stdout->estado == SUSP_BLOCKED){
-                    /* El proceso se suspendio mientras esperaba en la cola del
-                     * dispositivo: sus segmentos ya estan en SWAP. Se difiere
-                     * la lectura y se libera el dispositivo para atender a
-                     * otros procesos en vez de dejarlo bloqueado indefinidamente. */
                     pcb_stdout->mem_op_pendiente = true;
                     pcb_stdout->mem_op_sentido = MEM_OP_LECTURA;
                     pcb_stdout->mem_op_direccion = sig_peticion->direccion_logica;
                     pcb_stdout->mem_op_tamanio = sig_peticion->tamanio;
                     pcb_stdout->mem_op_socket_io = io_actual->socket;
                     free(sig_peticion);
-                    finalizar_operacion_io_y_ready(pcb_stdout->PID);
+                    finalizar_operacion_io_y_ready(pcb_stdout->PID, pcb_stdout->block_seq);
                     desencolar_siguiente_peticion(io_actual);
                 }else{
                     io_actual->peticion_actual = sig_peticion;

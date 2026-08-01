@@ -249,9 +249,11 @@ static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
                 void* datos = malloc(tamanio);
                 leer_de_buffer(paquete->buffer, datos, tamanio);
 
-                if (escritura(pid, dir_logica, tamanio, datos) < 0) {
+                pthread_mutex_lock(&mutex_tabla_procesos);
+                if (escritura_logica(pid, dir_logica, tamanio, datos) < 0) {
                     log_error(logger, "## PID: %u - No se pudo escribir en la direccion logica %u", pid, dir_logica);
                 }
+                pthread_mutex_unlock(&mutex_tabla_procesos);
                 free(datos);
 
                 t_buffer* mensaje = crear_buffer(sizeof(uint32_t));
@@ -274,10 +276,12 @@ static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
                 /* Mismo criterio que en OPKM_WRITE: se traduce al momento del
                  * acceso, con la tabla de segmentos vigente. */
                 void* datos_leidos = malloc(tamanio);
-                if (lectura(pid, dir_logica, tamanio, datos_leidos) < 0) {
+                pthread_mutex_lock(&mutex_tabla_procesos);
+                if (lectura_logica(pid, dir_logica, tamanio, datos_leidos) < 0) {
                     log_error(logger, "## PID: %u - No se pudo leer la direccion logica %u", pid, dir_logica);
                     memset(datos_leidos, 0, tamanio);
                 }
+                pthread_mutex_unlock(&mutex_tabla_procesos);
 
                 t_buffer* mensaje = crear_buffer(sizeof(uint32_t) + sizeof(int) + tamanio);
                 agregar_a_buffer(mensaje, &pid, sizeof(uint32_t));

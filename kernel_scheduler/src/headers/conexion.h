@@ -46,6 +46,7 @@ extern pthread_mutex_t mutex_lista_ios;
 extern pthread_mutex_t mutex_lista_recursos;
 extern pthread_mutex_t mutex_mem_alloc_km;
 extern pthread_mutex_t mutex_init_proc_km;
+extern pthread_mutex_t mutex_socket_kmem;
 
 typedef enum{
     INT_NINGUNA = 0,

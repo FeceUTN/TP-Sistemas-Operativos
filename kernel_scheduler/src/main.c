@@ -140,6 +140,7 @@ void crear_primer_proceso(char* ruta){
     pcb->mem_op_tamanio=0;
     pcb->mem_op_buffer=NULL;
     pcb->mem_op_socket_io=-1;
+    pcb->block_seq_op_mem=0;
 
     pthread_mutex_lock(&mutex_lista_procesos_global);
     list_add(lista_procesos_global,pcb);

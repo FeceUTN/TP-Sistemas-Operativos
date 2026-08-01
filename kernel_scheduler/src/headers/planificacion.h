@@ -77,8 +77,10 @@ void* correr_quantum(void* arg);
 bool intentar_desalojo_por_prioridad(t_pcb* pcb_entrante);
 t_pcb* obtener_proc_mayor_prioridad(int* nivel_out);
 bool ordenar_por_prioridad_y_tiempo(void* a, void* b);
-void finalizar_operacion_io_y_ready(uint32_t pid);
-
+void finalizar_operacion_io_y_ready(uint32_t pid, uint64_t seq_esperada);
+int pedir_alloc_pendiente(t_pcb* pcb);
+void bloquear_esperando_memoria(t_pcb* pcb);
+void finalizar_por_pedido_invalido(t_pcb* pcb);
 
 void encolar_en_ready(t_pcb* pcb, bool al_frente);   
 void lanzar_timer_suspension(int pid, uint64_t block_seq);

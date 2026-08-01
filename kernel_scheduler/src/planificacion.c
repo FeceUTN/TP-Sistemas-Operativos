@@ -44,6 +44,7 @@ void gestionar_creacion_proceso(char* path_proceso, int prioridad){
     pcb->mem_op_tamanio = 0;
     pcb->mem_op_buffer = NULL;
     pcb->mem_op_socket_io = -1;
+    pcb->block_seq_op_mem = 0;
 
     if(usa_cmn && (prioridad < 0 || prioridad >= nivel_cmn)){
         log_error(logger, "Se descarta la creacion: prioridad %d fuera del rango CMN (0..%d)",
@@ -160,22 +161,80 @@ void* controlar_suspension(void* arg) {
     }
 
     list_remove(lista_blocked, indice);
-    pcb->estado = SUSP_BLOCKED;
+
+    bool solo_esperaba_memoria = pcb->alloc_pendiente;
+
+    pcb->estado = solo_esperaba_memoria ? SUSP_READY : SUSP_BLOCKED;
     pcb->momento_suspension = time(NULL);
     pthread_mutex_unlock(&mutex_lista_blocked);
 
-    pthread_mutex_lock(&mutex_lista_susp_block);
-    list_add(lista_susp_block, pcb);
-    pthread_mutex_unlock(&mutex_lista_susp_block);
-
-    log_info(logger, "## (%d) Pasa del estado BLOCK al estado SUSP. BLOCK", pcb->PID);
+    if(solo_esperaba_memoria){
+        pthread_mutex_lock(&mutex_lista_susp_ready);
+        list_add(lista_susp_ready, pcb);
+        pthread_mutex_unlock(&mutex_lista_susp_ready);
+        log_info(logger, "## (%d) Pasa del estado BLOCK al estado SUSP. READY", pcb->PID);
+    }else{
+        pthread_mutex_lock(&mutex_lista_susp_block);
+        list_add(lista_susp_block, pcb);
+        pthread_mutex_unlock(&mutex_lista_susp_block);
+        log_info(logger, "## (%d) Pasa del estado BLOCK al estado SUSP. BLOCK", pcb->PID);
+    }
 
     uint32_t pid_u32 = (uint32_t) pcb->PID;
     t_buffer* buffer = crear_buffer(sizeof(uint32_t));
     agregar_a_buffer(buffer, &pid_u32, sizeof(uint32_t));
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(buffer, socket_conexion, OPKM_SUSPEND_PROC);
+    pthread_mutex_unlock(&mutex_socket_kmem);
+
+    sem_post(&sem_eventos_memoria);
 
     return NULL;
+}
+
+int pedir_alloc_pendiente(t_pcb* pcb){
+    t_espera_kmem espera = { .resultado = 0 };
+    sem_init(&espera.sem, 0, 0);
+
+    pthread_mutex_lock(&mutex_mem_alloc_km);
+    queue_push(cola_espera_alloc, &espera);
+    solicitar_creacion_segmento((uint32_t)pcb->PID, pcb->alloc_seg_id, pcb->alloc_tam);
+    pthread_mutex_unlock(&mutex_mem_alloc_km);
+
+    sem_wait(&espera.sem);
+    int resultado = espera.resultado;
+    sem_destroy(&espera.sem);
+
+    return resultado;
+}
+
+void bloquear_esperando_memoria(t_pcb* pcb){
+    pcb->estado = BLOCKED;
+
+    pthread_mutex_lock(&mutex_lista_blocked);
+    uint64_t seq = ++pcb->block_seq;
+    list_add(lista_blocked, pcb);
+    pthread_mutex_unlock(&mutex_lista_blocked);
+
+    lanzar_timer_suspension(pcb->PID, seq);
+}
+
+void finalizar_por_pedido_invalido(t_pcb* pcb){
+    pthread_mutex_lock(&mutex_lista_espera_memoria);
+    list_remove_element(lista_espera_memoria, pcb);
+    pthread_mutex_unlock(&mutex_lista_espera_memoria);
+    pcb->alloc_pendiente = false;
+
+    log_error(logger, "## (%d) Kernel Memory rechazo la creacion del segmento (pedido invalido)", pcb->PID);
+    log_pasaje_a_exit(pcb);
+    pcb->estado = EXIT;
+    log_info(logger, "## (%d) finalizó su ejecución con motivo de ERROR_MEMORIA", pcb->PID);
+    mandar_mensaje_liberar_memoria(pcb->PID);
+
+    pthread_mutex_lock(&mutex_lista_procesos_global);
+    list_remove_element(lista_procesos_global, pcb);
+    pthread_mutex_unlock(&mutex_lista_procesos_global);
+    liberar_pcb(pcb);
 }
 
 void evaluar_des_suspension(){
@@ -216,11 +275,32 @@ void evaluar_des_suspension(){
 
             if(!seguia) continue;
 
+            if(pcb->alloc_pendiente){
+                int res_alloc = pedir_alloc_pendiente(pcb);
+
+                if(res_alloc == 1){
+                    pthread_mutex_lock(&mutex_lista_espera_memoria);
+                    list_remove_element(lista_espera_memoria, pcb);
+                    pthread_mutex_unlock(&mutex_lista_espera_memoria);
+                    pcb->alloc_pendiente = false;
+
+                }else if(res_alloc == 2 || res_alloc == 3){
+                    log_info(logger, "## (%d) Pasa del estado SUSP. READY al estado BLOCK (sigue esperando memoria)", pcb->PID);
+                    bloquear_esperando_memoria(pcb);
+                    continue;
+
+                }else{
+                    finalizar_por_pedido_invalido(pcb);
+                    continue;
+                }
+            }
+
             pcb->estado = READY;
             log_info(logger, "## (%d) Pasa del estado SUSP. READY al estado READY", pcb->PID);
 
             if(pcb->mem_op_pendiente){
                 if(pcb->mem_op_sentido == MEM_OP_ESCRITURA){
+                    pcb->block_seq_op_mem = pcb->block_seq;
                     solicitar_escritura_memoria(pcb->PID, pcb->mem_op_direccion, pcb->mem_op_tamanio, pcb->mem_op_buffer);
                     free(pcb->mem_op_buffer);
                     pcb->mem_op_buffer = NULL;
@@ -254,41 +334,26 @@ void reintentar_allocs_pendientes(void){
         t_pcb* pcb = list_get(candidatos, i);
         if(!pcb->alloc_pendiente) continue;
 
-        t_espera_kmem espera = { .resultado = 0 };
-        sem_init(&espera.sem, 0, 0);
+        if(pcb->estado != BLOCKED) continue;
 
-        pthread_mutex_lock(&mutex_mem_alloc_km);
-        queue_push(cola_espera_alloc, &espera);
-        solicitar_creacion_segmento((uint32_t)pcb->PID, pcb->alloc_seg_id, pcb->alloc_tam);
-        pthread_mutex_unlock(&mutex_mem_alloc_km);
-
-        sem_wait(&espera.sem);
-        int resultado = espera.resultado;
-        sem_destroy(&espera.sem);
+        int resultado = pedir_alloc_pendiente(pcb);
 
         if(resultado == 2 || resultado == 3) continue;
 
-        pthread_mutex_lock(&mutex_lista_espera_memoria);
-        list_remove_element(lista_espera_memoria, pcb);
-        pthread_mutex_unlock(&mutex_lista_espera_memoria);
-        pcb->alloc_pendiente = false;
-
         if(resultado == 1){
+            pthread_mutex_lock(&mutex_lista_espera_memoria);
+            list_remove_element(lista_espera_memoria, pcb);
+            pthread_mutex_unlock(&mutex_lista_espera_memoria);
+            pcb->alloc_pendiente = false;
+
             if(remover_pcb_de_bloqueados(pcb->PID)){
                 pcb->estado = READY;
                 log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", pcb->PID);
                 encolar_en_ready(pcb, false);
             }
         }else{
-            log_error(logger, "## (%d) Out of Memory", pcb->PID);
             remover_pcb_de_bloqueados(pcb->PID);
-            pcb->estado = EXIT;
-            log_info(logger, "## (%d) finalizo su ejecucion con motivo de OUT_OF_MEMORY", pcb->PID);
-            mandar_mensaje_liberar_memoria(pcb->PID);
-            pthread_mutex_lock(&mutex_lista_procesos_global);
-            list_remove_element(lista_procesos_global, pcb);
-            pthread_mutex_unlock(&mutex_lista_procesos_global);
-            liberar_pcb(pcb);
+            finalizar_por_pedido_invalido(pcb);
         }
     }
 
@@ -599,14 +664,23 @@ void ejecutar_compactacion(void){
     for(int i = 0; i < cpus_a_esperar; i++) sem_wait(&sem_desalojo_cpus);
 
     t_buffer* ok = crear_buffer(0);
+    pthread_mutex_lock(&mutex_socket_kmem);
     empaquetar(ok, socket_conexion, OPKM_COMPACTAR_OK);
+    pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
-void finalizar_operacion_io_y_ready(uint32_t pid){
+void finalizar_operacion_io_y_ready(uint32_t pid, uint64_t seq_esperada){
     t_pcb* pcb = buscar_pcb_global((int)pid);
 
     if(pcb == NULL){
         log_error(logger, "## Fin de IO para PID %u pero no se encontro el proceso", pid);
+        return;
+    }
+
+    if(pcb->block_seq != seq_esperada){
+        log_warning(logger,
+            "## (%d) Descartada confirmacion de IO/memoria obsoleta (seq %lu, esperaba %lu)",
+            pcb->PID, (unsigned long)seq_esperada, (unsigned long)pcb->block_seq);
         return;
     }
 

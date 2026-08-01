@@ -100,7 +100,8 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
         if (hay_espacio_total(tamanio)) {
             pthread_mutex_unlock(&mutex_tabla_procesos);
             if (solicitar_compactacion_KScheduler() != 0) {
-                return -1;
+                log_error(logger, "## PID: %u - No se pudo coordinar la compactacion, se reintentara", pid);
+                return -2;
             }
             pthread_mutex_lock(&mutex_compactacion);
             compactar_memoria();
@@ -109,17 +110,13 @@ int crear_segmento(uint32_t pid, uint32_t seg_id, uint32_t tamanio) {
             pthread_mutex_lock(&mutex_tabla_procesos);
             hueco = seleccionar_hueco(tamanio);
             if (hueco == NULL || res < 0) {
+                if (hueco != NULL) free(hueco);
                 pthread_mutex_unlock(&mutex_tabla_procesos);
-                return -1;
+                log_warning(logger, "## PID: %u - Tras compactar sigue sin haber lugar para %u bytes - queda esperando", pid, tamanio);
+                return -2;
             }
         } else {
             pthread_mutex_unlock(&mutex_tabla_procesos);
-            /* Los DOS casos son transitorios: la memoria puede liberarse,
-             * compactarse, o CRECER al conectarse un Memory Stick nuevo en
-             * runtime. En ninguno corresponde finalizar el proceso; se los
-             * distingue solo para poder informar distinto:
-             *  -3: no entra ni vaciando todo a SWAP -> hace falta un stick nuevo.
-             *  -2: no hay lugar libre ahora, alcanza con que alguien libere. */
             uint32_t total = memoria_total_disponible();
             if (tamanio > total) {
                 log_warning(logger,

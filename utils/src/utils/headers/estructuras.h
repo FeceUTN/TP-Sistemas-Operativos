@@ -50,6 +50,12 @@ typedef struct{
     int mem_op_tamanio;
     void* mem_op_buffer;   // ESCRITURA: copia propia de los datos a escribir
     int mem_op_socket_io;  // LECTURA: socket del modulo IO al que avisar el resultado
+
+    /* block_seq vigente al momento de despachar un OPKM_WRITE (STDIN, directo
+     * o diferido). Como OPKM_RESPUESTA_WRITE_OK solo trae el PID, esta es la
+     * unica forma de detectar una confirmacion tardia que ya no corresponde
+     * al bloqueo actual del proceso (ver finalizar_operacion_io_y_ready). */
+    uint64_t block_seq_op_mem;
 }t_pcb;
 
 typedef struct{
@@ -87,6 +93,7 @@ typedef struct{
     int unidades_de_trabajo;
     uint32_t direccion_logica;
     int tamanio;
+    uint64_t block_seq_pedido; // block_seq del pcb al momento de crear el pedido
 }t_peticion_io;
 
 typedef struct{
