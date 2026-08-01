@@ -1,4 +1,9 @@
 #include <utils/headers/conexiones.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <errno.h>
+#include <time.h>
+#include <stdbool.h>
 
 int iniciar_servidor(long puerto) {
     struct addrinfo hints, *servinfo;
@@ -67,9 +72,17 @@ int esperar_cliente(int socket_servidor) {
     int socket_cliente = accept(socket_servidor, NULL, NULL);
     if (socket_cliente == -1) {
         perror("accept");
+        return socket_cliente;
     }
+
+    int yes = 1;
+    setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(int));
+
     return socket_cliente;
 }
+
+#define CONEXION_MAX_REINTENTOS 15
+#define CONEXION_ESPERA_MS 500
 
 int crear_conexion(char* ip, long puerto) {
     struct addrinfo hints, *server_info;
@@ -87,25 +100,47 @@ int crear_conexion(char* ip, long puerto) {
         return -1;
     }
 
-    int socket_cliente = socket(server_info->ai_family,
-                                server_info->ai_socktype,
-                                server_info->ai_protocol);
+    int socket_cliente = -1;
 
-    if (socket_cliente == -1) {
-        perror("socket");
-        freeaddrinfo(server_info);
-        return -1;
-    }
+    for (int intento = 1; intento <= CONEXION_MAX_REINTENTOS; intento++) {
+        socket_cliente = socket(server_info->ai_family,
+                                    server_info->ai_socktype,
+                                    server_info->ai_protocol);
 
-    // Conectar
-    if (connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen) == -1) {
-        perror("connect");
-        freeaddrinfo(server_info);
-        close(socket_cliente); // <--- IMPORTANTE: Cerrar el socket si falla connect
-        return -1;
+        if (socket_cliente == -1) {
+            perror("socket");
+            freeaddrinfo(server_info);
+            return -1;
+        }
+
+        if (connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen) == 0) {
+            break; // Conectado
+        }
+
+        int error_conexion = errno;
+        close(socket_cliente);
+        socket_cliente = -1;
+
+        bool es_transitorio = (error_conexion == ECONNREFUSED ||
+                                error_conexion == ETIMEDOUT ||
+                                error_conexion == EHOSTUNREACH ||
+                                error_conexion == ENETUNREACH);
+
+        if (!es_transitorio || intento == CONEXION_MAX_REINTENTOS) {
+            fprintf(stderr, "connect a %s:%ld: %s (intento %d/%d)\n",
+                    ip, puerto, strerror(error_conexion), intento, CONEXION_MAX_REINTENTOS);
+            freeaddrinfo(server_info);
+            return -1;
+        }
+
+        struct timespec espera = { .tv_sec = 0, .tv_nsec = CONEXION_ESPERA_MS * 1000000L };
+        nanosleep(&espera, NULL);
     }
 
     freeaddrinfo(server_info);
+
+    int yes = 1;
+    setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(int));
 
     return socket_cliente;
 }
