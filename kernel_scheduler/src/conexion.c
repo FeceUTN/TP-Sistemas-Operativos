@@ -230,16 +230,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                     break;
                 }
 
-                /* Desde que la CPU manda cualquier syscall ya abandono su
-                 * ciclo_instruccion (ver protocolo: la syscall siempre libera el
-                 * loop de la CPU, que vuelve a esperar el proximo dispatch). Hasta
-                 * que este hilo llegue a mandar_proc_a_cpu()/liberar_cpu() mas
-                 * abajo, cpu->ocupada sigue en true pero no hay nadie del otro
-                 * lado que pueda responder a una interrupcion de compactacion.
-                 * Sin esto, ejecutar_compactacion() puede agarrar a la CPU en esa
-                 * ventana (para CUALQUIER syscall, no solo las que hablan con
-                 * Kernel Memory) y quedar esperando un OP_DESALOJO que nunca
-                 * llega. mandar_proc_a_cpu()/liberar_cpu() apagan el flag. */
+
                 marcar_espera_kmem(cpu, true);
 
                 switch(tipo){
@@ -286,7 +277,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                                 peticion->pcb = pcb;
                                 peticion->tipo = PETICION_IO_GENERICA;
                                 peticion->unidades_de_trabajo = (int)tiempo;
-                                peticion->direccion_fisica = 0;
+                                peticion->direccion_logica = 0;
                                 peticion->tamanio = 0;
                                 queue_push(modulo_io->cola_peticiones, peticion);
                             }else{
@@ -345,7 +336,7 @@ void manejar_conexion_cpu(int socket_cliente, int cpu_id){
                             t_peticion_io* peticion = malloc(sizeof(t_peticion_io));
                             peticion->pcb = pcb;
                             peticion->tipo = es_stdin ? PETICION_IO_STDIN : PETICION_IO_STDOUT;
-                            peticion->direccion_fisica = (uint32_t)dir;
+                            peticion->direccion_logica = (uint32_t)dir;
                             peticion->tamanio = (int)tam;
                             peticion->unidades_de_trabajo = 0;
 
@@ -754,7 +745,7 @@ void manejar_conexion_io(int socket_cliente, t_paquete* paquete){
                 uint32_t dir = 0;
                 bool hay_peticion = false;
                 if(io_actual != NULL && io_actual->peticion_actual != NULL){
-                    dir = io_actual->peticion_actual->direccion_fisica;
+                    dir = io_actual->peticion_actual->direccion_logica;
                     hay_peticion = true;
                     free(io_actual->peticion_actual);
                     io_actual->peticion_actual = NULL;
@@ -1060,7 +1051,7 @@ void desencolar_siguiente_peticion(t_io* io_actual){
 
             }else if(sig_peticion->tipo == PETICION_IO_STDOUT){
                 io_actual->peticion_actual = sig_peticion;
-                solicitar_lectura_memoria(sig_peticion->pcb->PID, sig_peticion->direccion_fisica, sig_peticion->tamanio, OPKM_LECTURA_STDOUT);
+                solicitar_lectura_memoria(sig_peticion->pcb->PID, sig_peticion->direccion_logica, sig_peticion->tamanio, OPKM_LECTURA_STDOUT);
             }
         }else{
             io_actual->ocupada = false;
@@ -1068,7 +1059,7 @@ void desencolar_siguiente_peticion(t_io* io_actual){
     }
 }
 
-void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, void* datos){
+void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_logica, int tamanio, void* datos){
     t_buffer* buffer_mem = malloc(sizeof(t_buffer));
     buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int) + tamanio;
     buffer_mem->stream = malloc(buffer_mem->size);
@@ -1076,7 +1067,7 @@ void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio,
     int offset = 0;
     memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t));
     offset += sizeof(uint32_t);
-    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t));
+    memcpy(buffer_mem->stream + offset, &dir_logica, sizeof(uint32_t));
     offset += sizeof(uint32_t);
     memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
     offset += sizeof(int);
@@ -1087,7 +1078,7 @@ void solicitar_escritura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio,
     pthread_mutex_unlock(&mutex_socket_kmem);
 }
 
-void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, int op_code_lectura){
+void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_logica, int tamanio, int op_code_lectura){
     t_buffer* buffer_mem = malloc(sizeof(t_buffer));
     buffer_mem->size = sizeof(uint32_t) * 2 + sizeof(int);
     buffer_mem->stream = malloc(buffer_mem->size);
@@ -1095,7 +1086,7 @@ void solicitar_lectura_memoria(uint32_t pid, uint32_t dir_fisica, int tamanio, i
     int offset = 0;
     memcpy(buffer_mem->stream + offset, &pid, sizeof(uint32_t));
     offset += sizeof(uint32_t);
-    memcpy(buffer_mem->stream + offset, &dir_fisica, sizeof(uint32_t));
+    memcpy(buffer_mem->stream + offset, &dir_logica, sizeof(uint32_t));
     offset += sizeof(uint32_t);
     memcpy(buffer_mem->stream + offset, &tamanio, sizeof(int));
 

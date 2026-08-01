@@ -239,17 +239,19 @@ static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
 
             case OPKM_WRITE: {
                 uint32_t pid;
-                uint32_t dir_fisica;
+                uint32_t dir_logica;
                 int tamanio;
-                
+
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
-                leer_de_buffer(paquete->buffer, &dir_fisica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_logica, sizeof(uint32_t));
                 leer_de_buffer(paquete->buffer, &tamanio, sizeof(int));
-                
+
                 void* datos = malloc(tamanio);
                 leer_de_buffer(paquete->buffer, datos, tamanio);
 
-                escribir_en_sticks(dir_fisica, tamanio, datos);
+                if (escritura(pid, dir_logica, tamanio, datos) < 0) {
+                    log_error(logger, "## PID: %u - No se pudo escribir en la direccion logica %u", pid, dir_logica);
+                }
                 free(datos);
 
                 t_buffer* mensaje = crear_buffer(sizeof(uint32_t));
@@ -262,15 +264,20 @@ static void procesar_peticion_scheduler(int cliente_fd, t_paquete* paquete){
 
             case OPKM_LECTURA_STDOUT: {
                 uint32_t pid;
-                uint32_t dir_fisica;
+                uint32_t dir_logica;
                 int tamanio;
 
                 leer_de_buffer(paquete->buffer, &pid, sizeof(uint32_t));
-                leer_de_buffer(paquete->buffer, &dir_fisica, sizeof(uint32_t));
+                leer_de_buffer(paquete->buffer, &dir_logica, sizeof(uint32_t));
                 leer_de_buffer(paquete->buffer, &tamanio, sizeof(int));
 
+                /* Mismo criterio que en OPKM_WRITE: se traduce al momento del
+                 * acceso, con la tabla de segmentos vigente. */
                 void* datos_leidos = malloc(tamanio);
-                leer_de_sticks(dir_fisica, tamanio, datos_leidos);
+                if (lectura(pid, dir_logica, tamanio, datos_leidos) < 0) {
+                    log_error(logger, "## PID: %u - No se pudo leer la direccion logica %u", pid, dir_logica);
+                    memset(datos_leidos, 0, tamanio);
+                }
 
                 t_buffer* mensaje = crear_buffer(sizeof(uint32_t) + sizeof(int) + tamanio);
                 agregar_a_buffer(mensaje, &pid, sizeof(uint32_t));

@@ -251,7 +251,7 @@ static resultado_ejecucion exec_sleep(cpu_state_t* cpu, instruccion_t* inst) {
     return RESULTADO_SYSCALL;
 }
 
-static bool resolver_dir_y_tamanio(cpu_state_t* cpu, instruccion_t* inst, t_log* logger, uint32_t* dir_fisica_out, uint32_t* tamanio_out) {
+static bool resolver_dir_y_tamanio(cpu_state_t* cpu, instruccion_t* inst, t_log* logger, uint32_t* dir_logica_out, uint32_t* tamanio_out) {
     if (inst->argc < 2) {
         log_error(logger, "PID: %u - Instrucción con argumentos insuficientes: %s",
                   cpu->contexto.pid, inst->instruccion_str);
@@ -267,36 +267,38 @@ static bool resolver_dir_y_tamanio(cpu_state_t* cpu, instruccion_t* inst, t_log*
         return false;
     }
 
-    if (!mmu_traducir_direccion(cpu, dir_logica, tamanio, dir_fisica_out, logger)) {
+    uint32_t dir_fisica_descartada;   // solo para validar limites del segmento
+    if (!mmu_traducir_direccion(cpu, dir_logica, tamanio, &dir_fisica_descartada, logger)) {
         return false;
     }
 
+    *dir_logica_out = dir_logica;
     *tamanio_out = tamanio;
     return true;
 }
 
 static resultado_ejecucion exec_stdout(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
-    uint32_t dir_fisica, tamanio;
-    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_fisica, &tamanio)) {
+    uint32_t dir_logica, tamanio;
+    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_logica, &tamanio)) {
         return RESULTADO_SEG_FAULT;
     }
 
     cpu->ultima_syscall.tipo = SYSCALL_STDOUT;
     cpu->ultima_syscall.argc = 2;
-    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_fisica);
+    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_logica);
     snprintf(cpu->ultima_syscall.args[1], MAX_LARGO_ARGS, "%u", tamanio);
     return RESULTADO_SYSCALL;
 }
 
 static resultado_ejecucion exec_stdin(cpu_state_t* cpu, instruccion_t* inst, t_log* logger) {
-    uint32_t dir_fisica, tamanio;
-    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_fisica, &tamanio)) {
+    uint32_t dir_logica, tamanio;
+    if (!resolver_dir_y_tamanio(cpu, inst, logger, &dir_logica, &tamanio)) {
         return RESULTADO_SEG_FAULT;
     }
 
     cpu->ultima_syscall.tipo = SYSCALL_STDIN;
     cpu->ultima_syscall.argc = 2;
-    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_fisica);
+    snprintf(cpu->ultima_syscall.args[0], MAX_LARGO_ARGS, "%u", dir_logica);
     snprintf(cpu->ultima_syscall.args[1], MAX_LARGO_ARGS, "%u", tamanio);
     return RESULTADO_SYSCALL;
 }

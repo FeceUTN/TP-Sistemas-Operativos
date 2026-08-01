@@ -69,7 +69,7 @@ typedef struct{
     t_pcb* pcb;
     t_tipo_peticion_io tipo;
     int unidades_de_trabajo;
-    uint32_t direccion_fisica;
+    uint32_t direccion_logica;
     int tamanio;
 }t_peticion_io;
 
